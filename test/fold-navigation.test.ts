@@ -59,6 +59,17 @@ test("selected text is underlined in accent, with no reverse video or underlined
     `${prefix}${open}▸ ${link}read\x1b]8;;\x07\x1b[0m${open} name\x1b[24;39m   \x1b[39m`);
 });
 
+test("selected group styling starts at its disclosure glyph, not the preceding rails", () => {
+  const accent = "\x1b[38;5;6m";
+  const rails = "\x1b[38;5;5m│ ├─\x1b[39m ";
+  for (const marker of ["▸", "▾", "▶"]) {
+    assert.equal(highlightFold(`${rails}${marker} 7 calls  `, accent),
+      `${rails}\x1b[4m${accent}${marker} 7 calls\x1b[24;39m  `);
+  }
+  assert.equal(highlightFold("│ read file-▸.txt", accent),
+    `\x1b[4m${accent}│ read file-▸.txt\x1b[24;39m`, "a glyph in a filename is not a disclosure prefix");
+});
+
 test("reflow preserves identity; a hidden child falls back to its parent or nearest surviving fold", () => {
   const a = header("turn", 20), b = header("group", 23, a.key), c = header("tool", 27, b.key);
   const siblings = [rows[0]!, a, b, c, rows[3]!];

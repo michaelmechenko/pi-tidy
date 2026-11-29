@@ -49,13 +49,17 @@ function backgroundOperation(escape: string): boolean | undefined {
   return explicit;
 }
 
-/** Tint the visible text span, not its outer whitespace or content-owned fills. */
-export function withBaseBackground(line: string, fill: string): string {
+/** Tint the Markdown interior without changing its gutters or content-owned fills. */
+export function withBaseBackground(line: string, fill: string, padding: number): string {
   const { plain, map } = visibleCharMap(line);
-  const first = plain.search(/\S/);
-  if (first < 0) return line;
-  const start = map[first]!;
-  const end = map[plain.trimEnd().length - 1]! + 1;
+  // Reserve only the renderer's fixed whitespace. Never consume text or a
+  // continuation character if a narrow layout clipped one of the gutters.
+  const leftSpaces = /^ */.exec(plain)![0].length;
+  const rightSpaces = / *$/.exec(plain)![0].length;
+  const gutter = Math.min(padding, leftSpaces, rightSpaces, Math.floor(plain.length / 2));
+  if (plain.length <= gutter * 2) return line;
+  const start = map[gutter]!;
+  const end = map[plain.length - gutter - 1]! + 1;
   const left = line.slice(0, start);
   let explicit = false;
   for (const [escape] of left.matchAll(ESCAPE_RE)) explicit = backgroundOperation(escape) ?? explicit;

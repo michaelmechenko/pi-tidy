@@ -27,6 +27,7 @@ interface FixtureOptions {
   splitDiff?: boolean;
   replyStyle?: "frame" | "rail";
   finalReplyBackground?: "off" | "customMessageBg";
+  outputPad?: number;
 }
 
 function fixture(text: string, options: FixtureOptions = {}) {
@@ -51,7 +52,7 @@ function fixture(text: string, options: FixtureOptions = {}) {
   store.note(user as any);
   store.note(message);
   store.settle(false, 1800);
-  const answer = new AssistantMessageComponent(message, true);
+  const answer = new AssistantMessageComponent(message, true, undefined, undefined, options.outputPad);
   const chat = new Container();
   chat.addChild(answer);
   let rows: readonly string[] = [];
@@ -187,6 +188,45 @@ test("a fenced diff still shows both overflowing lines in full", () => {
   for (const side of ["old", "new"]) assert.ok(plain.some((row) => row.includes(`${prefix}-${side}-tail`)));
 });
 
+function tintColumns(row: string, fill: string): number[] {
+  let offset = 0, column = 0, tinted = false;
+  const columns: number[] = [];
+  const append = (text: string) => {
+    const width = visibleWidth(text);
+    if (tinted) for (let i = 0; i < width; i++) columns.push(column + i);
+    column += width;
+  };
+  for (const match of row.matchAll(/\x1b\[[\d;:]*m/g)) {
+    append(row.slice(offset, match.index));
+    if (match[0] === fill) tinted = true;
+    else if (/^\x1b\[(?:0?|49|48;[\d;]*)m$/.test(match[0])) tinted = false;
+    offset = match.index + match[0].length;
+  }
+  append(row.slice(offset));
+  return columns;
+}
+
+test("Markdown tint leaves fixed matching gutters, not text-length gaps", () => {
+  const text = "Short.\n\n```txt\n    indented fixture\n```\n\nAnother paragraph.";
+  const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
+  for (const replyStyle of ["frame", "rail"] as const) for (const width of [40, 79]) for (const outputPad of [1, 3]) {
+    const { rows, plain } = fixture(text, { replyStyle, width, outputPad, finalReplyBackground: "customMessageBg" });
+    const columns = Array.from({ length: width - 2 - outputPad * 2 }, (_, i) => 1 + outputPad + i);
+    for (const marker of ["Short.", "indented fixture", "Another paragraph."]) {
+      const index = plain.findIndex((line) => line.includes(marker));
+      assert.ok(index >= 0);
+      assert.deepEqual(tintColumns(rows[index]!, fill), columns, `${replyStyle}/${width}/${outputPad}: ${marker}`);
+    }
+    const blankInMarkdown = plain.findIndex((line, i) => i > plain.findIndex((line) => line.includes("Short.")) && /^[ │]*$/.test(line));
+    assert.ok(blankInMarkdown >= 0);
+    assert.deepEqual(tintColumns(rows[blankInMarkdown]!, fill), columns, "blank Markdown still has the same tinted interior");
+    if (replyStyle === "frame") {
+      const firstText = plain.findIndex((line) => line.includes("Short."));
+      assert.deepEqual(tintColumns(rows[firstText - 1]!, fill), [], "non-Markdown frame spacing stays transparent");
+    }
+  }
+});
+
 test("final reply tint preserves the rendered Markdown, code rules, diff fills and selection", () => {
   const text = `**Bold** and \`inline\`.\n\n\`\`\`diff\n${DIFF}\n\`\`\`\n`;
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
@@ -196,13 +236,8 @@ test("final reply tint preserves the rendered Markdown, code rules, diff fills a
     assert.deepEqual(on.plain, off.plain);
     assert.deepEqual(cleanTranscriptRows(on.rows, 0, on.rows.length - 1), cleanTranscriptRows(off.rows, 0, off.rows.length - 1));
     const prose = on.plain.findIndex((line) => line.includes("Bold"));
-    const proseRow = on.rows[prose]!;
-    assert.ok(proseRow.includes(fill + "Bold"), "tint starts at the first text cell, after indentation");
-    assert.match(proseRow, /\.\x1b\[49m +/, "right padding follows the tint reset");
+    assert.ok(on.rows[prose]!.includes(fill));
     assert.ok(!off.rows[prose]!.includes(fill));
-    for (const [i, row] of on.plain.entries()) {
-      if (/^[ │]*$/.test(row)) assert.equal(on.rows[i], off.rows[i], "blank and spacing rows stay transparent");
-    }
     const rule = on.plain.findIndex((line) => line.includes(" diff "));
     for (const i of [0, 1, rule, on.rows.length - 1]) assert.equal(on.rows[i], off.rows[i], "gap, header, code rule and bottom are unchanged");
     const exceptBase = (row: string) => row.replaceAll(fill, "").replaceAll("\x1b[49m", "");
