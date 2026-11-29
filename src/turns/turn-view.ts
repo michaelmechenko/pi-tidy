@@ -310,10 +310,8 @@ class ReplyBody extends Box {
       const bodyRow = row - this.padY;
       while (this.codeSpans[blockIndex] && bodyRow > this.codeSpans[blockIndex]!.to) blockIndex++;
       const block = this.codeSpans[blockIndex];
-      const fence = block && bodyRow >= block.from ? block : undefined;
-      // Nested rules don't join the frame, but their rows are transparent too.
-      const onRule = fence && (bodyRow === fence.from || bodyRow === fence.to);
-      const tinted = this.fill && !onRule ? withBaseBackground(inner, this.fill, fence) : inner;
+      const inFence = block && bodyRow >= block.from;
+      const tinted = this.fill && !inFence ? withBaseBackground(inner, this.fill) : inner;
       return start + this.side + tinted + (this.closed ? border : "") + end;
     });
   }
@@ -629,12 +627,10 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // change the model label or the Markdown. Pi closes theme.bg with SGR 49.
   const fill = framed && options.finalReplyBackground === "customMessageBg"
     ? theme.bg?.("customMessageBg", " ").split(" ", 1)[0] : undefined;
-  const codeSpans = fill ? (railed ? ruled.codeSpans.map((block) => ({
-    ...block, left: block.left + TURN_RAIL_CELLS, right: block.right + TURN_RAIL_CELLS,
-  })) : ruled.codeSpans) : [];
-  const gutterKey = codeSpans.map(({ from, to, left, right, symmetric }) => `${from},${to},${left},${right},${Boolean(symmetric)}`).join(";");
+  const codeSpans = fill ? ruled.codeSpans : [];
+  const codeSpanKey = codeSpans.map(({ from, to }) => `${from},${to}`).join(";");
   const revision = optionsRevision();
-  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.gutterKey === gutterKey && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
+  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.codeSpanKey === codeSpanKey && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
     component[LAYOUT] = cache.layout;
     installMouse(component);
     return withFolds(cache.out, targets);
@@ -699,7 +695,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   const chipShift = framed ? 1 + (frame ? 0 : RAIL_CHIP_SHIFT) : 0;
   const layout = { view, header, headerRow: runGap, spans, bodyTop, chipShift };
   component[LAYOUT] = layout;
-  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, gutterKey, railOpen, runGap, stepGap, body, out, layout, toggle };
+  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, codeSpanKey, railOpen, runGap, stepGap, body, out, layout, toggle };
   installMouse(component);
   return withFolds(out, targets);
 }

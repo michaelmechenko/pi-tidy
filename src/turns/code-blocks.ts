@@ -10,7 +10,7 @@
  */
 
 import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
-import { visibleText, type CodeGutters } from "../draw/frame-draw.ts";
+import { visibleText } from "../draw/frame-draw.ts";
 import { paint } from "../draw/paint.ts";
 import { renderSplitDiff } from "../tools/split-diff.ts";
 import { highlightLines } from "../tools/lang-support.ts";
@@ -317,7 +317,7 @@ function isOpening(bare: string, block: CodeBlock): boolean {
   return bare.startsWith(label) && /^─*$/.test(bare.slice(label.length).trim());
 }
 
-export interface CodeSpan extends CodeGutters {
+export interface CodeSpan {
   /** Inclusive row range, from the opening rule to the closing rule. */
   from: number;
   to: number;
@@ -346,8 +346,7 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
       const drawn = visibleText(body[row]!);
       const right = visibleWidth(drawn.trimEnd());
       if (bare !== block.close && right !== openingRight) continue;
-      const left = right - visibleWidth(bare);
-      codeSpans.push({ from: openingRow, to: row, left, right, symmetric: block.nested || prefixed });
+      codeSpans.push({ from: openingRow, to: row });
       // Only a rule with nothing in front can take the frame's corner. A quote or a
       // list marker pushes it right, and so does a nested block's tab, so both stay
       // a plain row: a joint in the middle of a frame is not a joint.
