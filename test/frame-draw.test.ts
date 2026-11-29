@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { clipToWidth, drawFrame, labeledTopBorder } from "../src/draw/frame-draw.ts";
+import { clipToWidth, drawFrame, labeledTopBorder, withBaseBackground } from "../src/draw/frame-draw.ts";
 
 // pi-tui's truncateToWidth segments the whole string even when nothing is cut,
 // which is why clipToWidth measures first. These pin the equivalence: a fitting
@@ -31,6 +31,25 @@ test("a row that is too wide is still clipped to the width", () => {
   assert.ok(clipped.startsWith("abcd"));
   assert.equal(visibleWidth(clipped), 4);
   assert.equal(clipToWidth("abcdefghij", 0), "");
+});
+
+test("reply tint skips whitespace-only rows and leaves the margins of styled text unchanged", () => {
+  const fill = "\x1b[48;5;236m";
+  const link = "\x1b]8;;https://example.com/fixture\x07";
+  const close = "\x1b]8;;\x07";
+  const input = `  \x1b[1m${link}界 wide${close}\x1b[0m text   `;
+  assert.equal(withBaseBackground(input, fill), `  \x1b[1m${link}${fill}界 wide${close}\x1b[0m${fill} text\x1b[49m   `);
+  assert.equal(withBaseBackground("  \x1b[39m   ", fill), "  \x1b[39m   ");
+  assert.equal(withBaseBackground("x \x1b[0m  ", fill), `${fill}x\x1b[49m \x1b[0m  `);
+});
+
+test("reply margins keep explicit code/diff fills before and after the text", () => {
+  const fill = "\x1b[43m";
+  const span = "\x1b[48;5;49m";
+  const reset = "\x1b[49m";
+  assert.equal(withBaseBackground(`${span}  old  ${reset}`, fill), `${span}  old  ${reset}`);
+  assert.equal(withBaseBackground(`${span} old${reset} new  `, fill), `${span} old${reset}${fill} new${reset}  `);
+  assert.equal(withBaseBackground(`  old ${span}new  ${reset}`, fill), `  ${fill}old ${span}new  ${reset}`);
 });
 
 test("a frame takes #rrggbb, which theme.fg itself would throw on", () => {
