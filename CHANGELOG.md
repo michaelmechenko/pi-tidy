@@ -14,7 +14,7 @@ What changed in each released version of pi-tidy (published as
 
 ### Fixed
 
-- The final-reply tint keeps just Markdown’s fixed, symmetric horizontal padding transparent. Indentation and unused width inside that padding stay tinted; explicit code and diff fills are unchanged.
+- Transparent reply gutters apply only to Markdown’s fixed, symmetric horizontal padding. Other reply body rows retain the original full-width tint; explicit code and diff fills are unchanged.
 - Selected disclosure rows now underline and change color from the fold glyph onwards, leaving the preceding rail untouched.
 - Keyboard-selected fold text is underlined in the theme’s accent color instead of reversing the whole row. Navigating to a turn fold reveals up to four rows above it to retain the user prompt.
 - Only one blank row separates a reply from your next prompt, in both frame and rail styles.
