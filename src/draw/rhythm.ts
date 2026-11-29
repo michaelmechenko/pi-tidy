@@ -1,8 +1,8 @@
 /**
  * The transcript's vertical rhythm, in blank rows. Three steps and no more: nothing
  * between the parts of one thing (a summary and the calls under it), one between the
- * parts of a run, two before a run without a user prompt. A styled prompt directly
- * following an assistant reply hides pi’s native spacer.
+ * parts of a run, two before a run without a user prompt. Before a follow-up user
+ * message, pi already supplies its own one-row spacer.
  */
 export const GAP_PART = 1;
 export const GAP_RUN = 2;

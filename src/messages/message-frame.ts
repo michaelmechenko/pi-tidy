@@ -38,7 +38,7 @@ import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
 import { noticeBodyText, noticeLabel, noticeText, type NoticeLabel } from "./extension-notice.ts";
 import { takeClaim } from "../turns/delegate-notices.ts";
 import { getTheme, type ThemeLike } from "../theme-access.ts";
-import { installUserMessageLayout, USER_MESSAGE_TIME } from "./user-message.ts";
+import { installUserMessageTimes, USER_MESSAGE_TIME } from "./user-message.ts";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Message boxes (compaction / branch summary)
@@ -376,7 +376,7 @@ export function patchContainerBoxes(
   const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
   containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userTime, timeFormat, headerStyle });
   if (!enabled && !includeUser) return;
-  if (includeUser) installUserMessageLayout(() => tidyEnabled.get() && framing(containerOptions.get(), true));
+  if (includeUser) installUserMessageTimes();
 
   const patch = (cls: { prototype: unknown }, kind: "user" | "custom") => {
     const proto = cls.prototype as ContainerBoxInternals & { __toolboxFramed?: boolean };

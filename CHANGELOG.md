@@ -13,7 +13,7 @@ What changed in each released version of pi-tidy (published as
 
 ### Fixed
 
-- A framed or railed follow-up prompt sits directly below the preceding assistant reply, with no blank row between the edges. Native user-message styling keeps Pi’s spacing.
+- Only one blank row separates a reply from your next prompt, in both frame and rail styles.
 - Collapsed edit previews keep long changes side by side instead of stacking them. Each pane marks clipped text with `…`; expanding the edit still shows both lines in full.
 
 ## [0.12.0] - 2026-11-28
