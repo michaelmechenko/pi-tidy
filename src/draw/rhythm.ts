@@ -1,8 +1,8 @@
 /**
  * The transcript's vertical rhythm, in blank rows. Three steps and no more: nothing
  * between the parts of one thing (a summary and the calls under it), one between the
- * parts of a run (your message, its process, its reply), two between runs. pi's own
- * blank rows are trimmed off every message tidy draws, so these are the only gaps.
+ * parts of a run, two before a run without a user prompt. Before a follow-up user
+ * message, pi already supplies its own one-row spacer.
  */
 export const GAP_PART = 1;
 export const GAP_RUN = 2;
