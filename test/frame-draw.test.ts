@@ -33,24 +33,26 @@ test("a row that is too wide is still clipped to the width", () => {
   assert.equal(clipToWidth("abcdefghij", 0), "");
 });
 
-test("reply tint leaves just the symmetric Markdown padding transparent", () => {
+test("fenced code gutters touch only their measured space cells", () => {
   const fill = "\x1b[48;5;236m";
+  const reset = "\x1b[49m";
   const link = "\x1b]8;;https://example.com/fixture\x07";
   const close = "\x1b]8;;\x07";
-  const input = `  \x1b[1m${link}界 wide${close}\x1b[0m text   `;
-  assert.equal(withBaseBackground(input, fill, 1), ` ${fill} \x1b[1m${link}界 wide${close}\x1b[0m${fill} text  \x1b[49m `);
-  assert.equal(withBaseBackground("  \x1b[39m   ", fill, 2), `  \x1b[39m${fill} \x1b[49m  `);
-  assert.equal(withBaseBackground("    ", fill, 2), "    ", "no interior in a narrow pane");
-  assert.equal(withBaseBackground(" wide", fill, 2), `${fill} wide\x1b[49m`, "do not clip visible text or make the margins unequal");
+  const input = `│  \x1b[1m${link}界${close}\x1b[0m text  z`;
+  assert.equal(withBaseBackground(input, fill, { left: 1, right: 12 }),
+    `${fill}│${reset}  ${fill}\x1b[1m${link}界${close}\x1b[0m${fill} text${reset}  ${fill}z${reset}`);
+  assert.equal(withBaseBackground("    ", fill), `${fill}    ${reset}`, "non-code blank rows stay tinted");
+  assert.equal(withBaseBackground("界abc", fill, { left: 1, right: 6 }), `${fill}界abc${reset}`, "never cut a glyph at a gutter boundary");
 });
 
-test("reply margins keep explicit code/diff fills before and after the text", () => {
+test("fenced code gutters preserve explicit diff fills", () => {
   const fill = "\x1b[43m";
   const span = "\x1b[48;5;49m";
   const reset = "\x1b[49m";
-  assert.equal(withBaseBackground(`${span}  old  ${reset}`, fill, 1), `${span}  old  ${reset}`);
-  assert.equal(withBaseBackground(`${span} old${reset} new  `, fill, 1), `${span} old${reset}${fill} new ${reset} `);
-  assert.equal(withBaseBackground(`  old ${span}new  ${reset}`, fill, 1), ` ${fill} old ${span}new  ${reset}`);
+  const input = `${span}  old  ${reset}`;
+  assert.equal(withBaseBackground(input, fill, { left: 0, right: 7 }), withBaseBackground(input, fill));
+  assert.equal(withBaseBackground(`│  ${span}old${reset} new  │`, fill, { left: 1, right: 12 }),
+    `${fill}│${reset}  ${fill}${span}old${reset}${fill} new${reset}  ${fill}│${reset}`);
 });
 
 test("a frame takes #rrggbb, which theme.fg itself would throw on", () => {

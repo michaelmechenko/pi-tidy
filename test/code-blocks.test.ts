@@ -207,24 +207,61 @@ function tintColumns(row: string, fill: string): number[] {
   return columns;
 }
 
-test("Markdown tint leaves fixed matching gutters, not text-length gaps", () => {
-  const text = "Short.\n\n```txt\n    indented fixture\n```\n\nAnother paragraph.";
+test("only the two edge cells inside fenced code rows lose the reply tint", () => {
+  const text = "Short **prose** with `inline code`.\n\n```ini\n    indented_fixture = 1\n\nshort = 2\n```\n\nAnother paragraph.";
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
   for (const replyStyle of ["frame", "rail"] as const) for (const width of [40, 79]) for (const outputPad of [1, 3]) {
     const { rows, plain } = fixture(text, { replyStyle, width, outputPad, finalReplyBackground: "customMessageBg" });
-    const columns = Array.from({ length: width - 2 - outputPad * 2 }, (_, i) => 1 + outputPad + i);
-    for (const marker of ["Short.", "indented fixture", "Another paragraph."]) {
-      const index = plain.findIndex((line) => line.includes(marker));
-      assert.ok(index >= 0);
-      assert.deepEqual(tintColumns(rows[index]!, fill), columns, `${replyStyle}/${width}/${outputPad}: ${marker}`);
+    const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
+    const left = 1 + outputPad, right = width - 1 - outputPad;
+    const codeColumns = fullBody.filter((col) => col < left || (col >= left + 2 && col < right - 2) || col >= right);
+    const first = plain.findIndex((line) => line.includes("Short prose"));
+    const code = plain.findIndex((line) => line.includes("indented_fixture"));
+    const after = plain.findIndex((line) => line.includes("Another paragraph."));
+    assert.ok(first >= 0 && code > first && after > code);
+    for (const index of [first, first + 1, after]) {
+      assert.deepEqual(tintColumns(rows[index]!, fill), fullBody, `${replyStyle}/${width}/${outputPad}: full prose or separator row`);
     }
-    const blankInMarkdown = plain.findIndex((line, i) => i > plain.findIndex((line) => line.includes("Short.")) && /^[ │]*$/.test(line));
-    assert.ok(blankInMarkdown >= 0);
-    assert.deepEqual(tintColumns(rows[blankInMarkdown]!, fill), columns, "blank Markdown still has the same tinted interior");
-    if (replyStyle === "frame") {
-      const firstText = plain.findIndex((line) => line.includes("Short."));
-      const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
-      assert.deepEqual(tintColumns(rows[firstText - 1]!, fill), fullBody, "frame spacing keeps the original full interior tint");
+    for (const index of [code, code + 1, code + 2]) {
+      assert.deepEqual(tintColumns(rows[index]!, fill), codeColumns, `${replyStyle}/${width}/${outputPad}: code row ${index - code}`);
+    }
+    assert.deepEqual(tintColumns(rows[code - 1]!, fill), [], "opening rule is unchanged");
+    assert.deepEqual(tintColumns(rows[code + 3]!, fill), [], "closing rule is unchanged");
+    if (replyStyle === "frame") assert.deepEqual(tintColumns(rows[first - 1]!, fill), fullBody, "frame spacing is unchanged");
+  }
+});
+
+test("a list's fenced block gutters start at the block, not the reply margin", () => {
+  const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
+  const width = 79;
+  const text = "1. List prose.\n\n   ```ini\n   nested = 1\n   ```\n\nUnnested prose.";
+  const { rows, plain } = fixture(text, { replyStyle: "rail", width, finalReplyBackground: "customMessageBg" });
+  const code = plain.findIndex((line) => line.includes("nested = 1"));
+  const rule = plain[code + 1]!;
+  const left = rule.indexOf("─"), right = rule.lastIndexOf("─") + 1;
+  assert.ok(code >= 0 && left > 2 && right > left + 4, plain.join("\n"));
+  const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
+  const expected = fullBody.filter((col) => col < left || (col >= left + 2 && col < right - 2) || col >= right);
+  assert.deepEqual(tintColumns(rows[code]!, fill), expected);
+  for (const marker of ["List prose.", "Unnested prose."]) {
+    const row = plain.findIndex((line) => line.includes(marker));
+    assert.deepEqual(tintColumns(rows[row]!, fill), fullBody);
+  }
+});
+
+test("a literal line of rule characters does not end the fenced code gutters", () => {
+  const width = 79;
+  const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
+  const text = "```txt\n──────\nsecond fixture row\n```\n\nOutside.";
+  const config = { width, replyStyle: "rail", finalReplyBackground: "customMessageBg" } as const;
+  for (const codeBlocks of [true, false]) {
+    const { rows, plain } = fixture(text, { ...config, codeBlocks });
+    const body = Array.from({ length: width - 2 }, (_, i) => i + 1);
+    const gutterCells = [2, 3, width - 4, width - 3];
+    const literal = plain.findIndex((line) => /^ {4}─{6} *$/.test(line));
+    assert.ok(literal >= 0 && plain[literal + 1]!.includes("second fixture row"), plain.join("\n"));
+    for (const row of [literal, literal + 1]) {
+      assert.deepEqual(tintColumns(rows[row]!, fill), codeBlocks ? body.filter((col) => !gutterCells.includes(col)) : body);
     }
   }
 });
@@ -241,7 +278,7 @@ test("native non-Markdown reply rows keep the original full interior tint", () =
     const message = on.plain.findIndex((line) => line.includes("Partial Markdown"));
     const notice = on.plain.findIndex((line) => line.includes("Response was truncated"));
     assert.ok(message > 0 && notice > message + 1, on.plain.join("\n"));
-    assert.deepEqual(tintColumns(on.rows[message]!, fill), fullBody.slice(outputPad, -outputPad));
+    assert.deepEqual(tintColumns(on.rows[message]!, fill), fullBody, "prose is not a fenced code row");
     assert.deepEqual(tintColumns(on.rows[notice - 1]!, fill), fullBody, "native separator is not a Markdown row");
     assert.deepEqual(tintColumns(on.rows[notice]!, fill), fullBody, "native truncation notice has no transparent gutters");
     assert.deepEqual(tintColumns(off.rows[notice]!, fill), [], "disabled tint still leaves the notice alone");

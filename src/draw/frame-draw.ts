@@ -5,7 +5,7 @@
  */
 
 import { homedir } from "node:os";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { ThemeLike } from "../theme-access.ts";
 import { chromeStyle } from "../live.ts";
 import { paint } from "./paint.ts";
@@ -49,27 +49,44 @@ function backgroundOperation(escape: string): boolean | undefined {
   return explicit;
 }
 
-/** Tint the Markdown interior without changing its gutters or content-owned fills. */
-export function withBaseBackground(line: string, fill: string, padding: number): string {
-  const { plain, map } = visibleCharMap(line);
-  // Reserve only the renderer's fixed whitespace. Never consume text or a
-  // continuation character if a narrow layout clipped one of the gutters.
-  const leftSpaces = /^ */.exec(plain)![0].length;
-  const rightSpaces = / *$/.exec(plain)![0].length;
-  const gutter = Math.min(padding, leftSpaces, rightSpaces, Math.floor(plain.length / 2));
-  if (plain.length <= gutter * 2) return line;
-  const start = map[gutter]!;
-  const end = map[plain.length - gutter - 1]! + 1;
-  const left = line.slice(0, start);
+export interface CodeGutters {
+  /** Fenced block's bounds in terminal cells, with an exclusive right edge. */
+  left: number;
+  right: number;
+}
+
+/** Tint a reply row, except for the two padding cells at each fenced code edge. */
+export function withBaseBackground(line: string, fill: string, gutters?: CodeGutters): string {
+  const reset = "\x1b[49m";
+  let tint = true;
   let explicit = false;
-  for (const [escape] of left.matchAll(ESCAPE_RE)) explicit = backgroundOperation(escape) ?? explicit;
-  const open = explicit ? "" : fill;
-  const body = line.slice(start, end).replace(ESCAPE_RE, (escape) => {
+  const paintPart = (part: string) => part.replace(ESCAPE_RE, (escape) => {
     const op = backgroundOperation(escape);
     explicit = op ?? explicit;
-    return op === false ? escape + fill : escape;
+    return op === false && tint ? escape + fill : escape;
   });
-  return left + open + body + (explicit ? "" : "\x1b[49m") + line.slice(end);
+  if (!gutters || gutters.right - gutters.left <= 4) return fill + paintPart(line) + reset;
+
+  const { plain, map } = visibleCharMap(line);
+  let out = fill;
+  let cursor = 0;
+  for (const column of [gutters.left, gutters.right - 2]) {
+    if (column < 0) continue;
+    const prefix = sliceByColumn(plain, 0, column);
+    const index = prefix.length;
+    // If a code line wraps or a replacement renderer uses these cells for
+    // content, leave them alone. Never split an ANSI sequence or wide glyph.
+    if (visibleWidth(prefix) !== column || plain.slice(index, index + 2) !== "  ") continue;
+    const from = map[index]!, end = map[index + 1]! + 1;
+    out += paintPart(line.slice(cursor, from));
+    tint = false;
+    if (!explicit) out += reset;
+    out += paintPart(line.slice(from, end));
+    tint = true;
+    if (!explicit) out += fill;
+    cursor = end;
+  }
+  return out + paintPart(line.slice(cursor)) + reset;
 }
 
 const TIME_TOKENS = /YYYY|MM?|DD?|HH?|mm|ss/g;
