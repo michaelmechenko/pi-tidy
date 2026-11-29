@@ -2,6 +2,7 @@ import { InteractiveMode, type ExtensionAPI } from "@earendil-works/pi-coding-ag
 import { isKeyRelease, isKeyRepeat, matchesKey, type KeyId, type ScrollView, type TuiAltScreen } from "@earendil-works/pi-tui";
 import { foldsOn, type FoldTarget } from "./fold-targets.ts";
 import { tidyEnabled } from "./live.ts";
+import { getTheme } from "./theme-access.ts";
 
 interface Viewport {
   top: number;
@@ -22,9 +23,10 @@ export function nextFold(
   }
 }
 
-export function revealTop(row: number, { top, height }: Viewport): number {
+export function revealTop(row: number, { top, height }: Viewport, contextAbove = 0): number {
   if (height <= 0) return top;
-  if (row < top) return row;
+  const first = Math.max(0, row - Math.min(contextAbove, height - 1));
+  if (first < top) return first;
   if (row >= top + height) return row - height + 1;
   return top;
 }
@@ -102,11 +104,16 @@ function viewport(scroll: ScrollView, anchored = false): Viewport {
   return { top: scroll.scrollTop, height: scroll.viewportHeight - reserve };
 }
 
-function highlight(line: string): string {
-  // Keep prompt-zone OSC marks at the beginning and reapply reverse video after
-  // embedded SGR (syntax, title colors). No text, width or mouse geometry changes.
-  const [, prefix = "", text = line] = /^((?:\x1b\]133;[ABC](?:\x07|\x1b\\))*)(.*)$/s.exec(line) ?? [];
-  return `${prefix}\x1b[7m${text.replace(/\x1b\[[\d;:]*m/g, "$&\x1b[7m")}\x1b[27m`;
+export function highlightFold(line: string, foreground: string): string {
+  // Leave prompt-zone marks, leading indentation, and trailing fill alone.
+  // Retain the renderer's styles but reapply the selection after inline SGR.
+  const prefix = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\)|\x1b\[[\d;:]*m| )*/.exec(line)![0];
+  const body = line.slice(prefix.length);
+  const tail = /(?:\x1b\[[\d;:]*m| )*$/.exec(body)![0];
+  const text = body.slice(0, body.length - tail.length);
+  if (!text) return line;
+  const style = `\x1b[4m${foreground}`;
+  return `${prefix}${style}${text.replace(/\x1b\[[\d;:]*m/g, (sgr) => sgr + style)}\x1b[24;39m${tail}`;
 }
 
 const contextHost = Symbol.for("pi-tidy:fold-navigation-host");
@@ -145,7 +152,7 @@ function attach(host: InteractiveHost, subscribe: (listener: (data: string) => {
   let observedTop: number | undefined;
   let pending = false;
   let closed = false;
-  let painted: { base: readonly string[]; row: number; lines: readonly string[] } | undefined;
+  let painted: { base: readonly string[]; row: number; foreground: string; lines: readonly string[] } | undefined;
 
   const clear = () => {
     if (selected) host.renderer?.requestRender();
@@ -191,16 +198,17 @@ function attach(host: InteractiveHost, subscribe: (listener: (data: string) => {
       queueMicrotask(() => {
         pending = false;
         if (closed || !anchoring || selected !== header.key || host.renderer !== ui) return;
-        scroll.scrollTo(revealTop(header.row, viewport(scroll, true)), { disableFollow: true });
+        scroll.scrollTo(revealTop(header.row, viewport(scroll, true), header.contextAbove), { disableFollow: true });
         observedTop = scroll.scrollTop;
       });
     }
     const line = lines[header.row];
     if (line === undefined) return lines;
-    if (painted?.base === lines && painted.row === header.row) return painted.lines;
+    const foreground = getTheme()?.fg("accent", " ").split(" ", 1)[0] ?? "";
+    if (painted?.base === lines && painted.row === header.row && painted.foreground === foreground) return painted.lines;
     const marked = [...lines];
-    marked[header.row] = highlight(line);
-    painted = { base: lines, row: header.row, lines: marked };
+    marked[header.row] = highlightFold(line, foreground);
+    painted = { base: lines, row: header.row, foreground, lines: marked };
     return marked;
   };
   document.render = wrapped;
@@ -226,7 +234,7 @@ function attach(host: InteractiveHost, subscribe: (listener: (data: string) => {
     if (header) {
       selected = header.key;
       anchoring = true;
-      scroll.scrollTo(revealTop(header.row, viewport(scroll, true)), { disableFollow: true });
+      scroll.scrollTo(revealTop(header.row, viewport(scroll, true), header.contextAbove), { disableFollow: true });
       observedTop = scroll.scrollTop;
       if (toggle) {
         header.toggle();
