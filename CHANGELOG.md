@@ -14,6 +14,7 @@ What changed in each released version of pi-tidy (published as
 
 ### Fixed
 
+- Keyboard-selected fold text is underlined in the theme’s accent color instead of reversing the whole row. Navigating to a turn fold reveals up to four rows above it to retain the user prompt.
 - Only one blank row separates a reply from your next prompt, in both frame and rail styles.
 - Collapsed edit previews keep long changes side by side instead of stacking them. Each pane marks clipped text with `…`; expanding the edit still shows both lines in full.
 

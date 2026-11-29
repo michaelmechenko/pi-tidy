@@ -585,7 +585,9 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   const cache = component[CACHE];
   const cachedToggle: (() => void) | undefined = cache?.turn === turn ? cache.toggle : undefined;
   const toggle = header ? cachedToggle ?? (() => { turn.open = folded(turn); }) : undefined;
-  const targets: FoldTarget[] = toggle ? [{ key: turn, row: runGap, toggle }] : [];
+  // The preceding prompt is just above the outer turn summary, not above a
+  // nested tool or group. Keep that context when navigating to this fold.
+  const targets: FoldTarget[] = toggle ? [{ key: turn, row: runGap, toggle, contextAbove: 4 }] : [];
   // The body may have been re-painted or placed inside a Container and Box. Its
   // original render says which rows fold; carry them to their final positions.
   for (const target of foldsOn(drawn)) {

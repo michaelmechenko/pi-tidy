@@ -6,6 +6,8 @@ export interface FoldTarget {
   row: number;
   toggle: () => void;
   parent?: object;
+  /** Extra preceding transcript rows to reveal when navigating to this fold. */
+  contextAbove?: number;
 }
 
 // Existing prototype patches outlive /reload; their publishers and the new

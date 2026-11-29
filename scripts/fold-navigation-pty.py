@@ -116,31 +116,31 @@ def header(number, glyph='[▸▶▾]'):
 
 
 def sgr_cells(line):
-    """Return visible characters and reverse-video state, including SGR resets."""
-    plain, rev = [], []
-    reverse, offset = False, 0
+    """Return visible characters and underline state, including SGR resets."""
+    plain, underlined = [], []
+    underline, offset = False, 0
     for match in SGR.finditer(line):
         chunk = line[offset:match.start()]
         plain.append(chunk)
-        rev.extend([reverse] * len(chunk))
+        underlined.extend([underline] * len(chunk))
         params = iter(match[1].split(';'))
         for param in params:
             if param in ('38', '48', '58'):
                 mode = next(params, '')
                 for _ in range({'2': 3, '5': 1}.get(mode, 0)):
                     next(params, None)
-            elif param in ('7', '27', '0', ''):
-                reverse = param == '7'
+            elif param in ('4', '24', '0', ''):
+                underline = param == '4'
         offset = match.end()
     plain.append(line[offset:])
-    rev.extend([reverse] * len(line[offset:]))
-    return ''.join(plain), rev
+    underlined.extend([underline] * len(line[offset:]))
+    return ''.join(plain), underlined
 
 
 def highlighted(styled, pattern):
     for row in styled.splitlines():
-        plain, rev = sgr_cells(row)
-        if any(all(rev[match.start():match.end()]) for match in re.finditer(pattern, plain)):
+        plain, underlined = sgr_cells(row)
+        if any(all(underlined[match.start():match.end()]) for match in re.finditer(pattern, plain)):
             return True
     return False
 
@@ -181,8 +181,8 @@ class Pane:
             if test(screen, styled):
                 return screen
             time.sleep(.04)
-        reverse_rows = [repr(line) for line in styled.splitlines() if any(sgr_cells(line)[1])]
-        raise AssertionError(f'{label}: timed out. Last pane:\n{screen.rstrip()}\nReverse rows: {reverse_rows}')
+        selected_rows = [repr(line) for line in styled.splitlines() if any(sgr_cells(line)[1])]
+        raise AssertionError(f'{label}: timed out. Last pane:\n{screen.rstrip()}\nUnderlined rows: {selected_rows}')
 
     def expect(self, label, *patterns, absent=(), selected=None, draft=True):
         def matches(screen, styled):
@@ -265,11 +265,15 @@ def keyboard(pane):
     pane.settle()
     pane.expect('newer boundary clamps at newest turn', selected=newest)
     # Walk every target in both directions. The oldest is not in the initial
-    # fullscreen viewport, so reverse video there also proves viewport reveal.
+    # fullscreen viewport, so its underlined header there also proves reveal.
     for key, turns in ((OLDER, range(TURNS - 1, 0, -1)), (NEWER, range(2, TURNS + 1))):
         for number in turns:
             pane.raw(key)
-            pane.expect(f'navigate to turn {number}', selected=header(number))
+            screen = pane.expect(f'navigate to turn {number} with its prompt',
+                                 f'HISTORY_PROMPT_{number:02}', selected=header(number))
+            rows = screen.splitlines()
+            fold_row = next(i for i, row in enumerate(rows) if re.search(header(number), row))
+            require(fold_row >= 4, 'turn navigation should leave four preceding rows visible', screen)
             if number == 1:
                 pane.raw(OLDER)
                 pane.settle()

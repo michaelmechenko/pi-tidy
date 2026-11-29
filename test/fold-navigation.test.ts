@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { foldKey, foldsOn, withFolds, type FoldTarget } from "../src/fold-targets.ts";
-import { keepFold, nextFold, revealTop } from "../src/fold-navigation.ts";
+import { highlightFold, keepFold, nextFold, revealTop } from "../src/fold-navigation.ts";
 
 const owner = {};
 const header = (id: string, row: number, parent?: object): FoldTarget => ({ key: foldKey(owner, id), row, toggle() {}, parent });
@@ -38,6 +38,25 @@ test("minimum reveal respects inclusive top and exclusive bottom", () => {
   const view = { top: 10, height: 5 };
   for (const [row, top] of [[9, 9], [10, 10], [14, 10], [15, 11], [50, 46]]) assert.equal(revealTop(row!, view), top);
   assert.equal(revealTop(1, { top: 10, height: 0 }), 10);
+});
+
+test("reveal includes up to four prior rows without extra movement or hiding the fold", () => {
+  const view = { top: 10, height: 7 };
+  for (const [row, top] of [[2, 0], [9, 5], [12, 8], [14, 10], [16, 10], [17, 11]]) {
+    assert.equal(revealTop(row!, view, 4), top);
+  }
+  assert.equal(revealTop(12, { top: 10, height: 3 }, 4), 10, "keep header in a short viewport");
+  assert.equal(revealTop(12, { top: 10, height: 1 }, 4), 12);
+  assert.equal(revealTop(12, { top: 10, height: 0 }, 4), 10);
+});
+
+test("selected text is underlined in accent, with no reverse video or underlined padding", () => {
+  const open = "\x1b[4m\x1b[38;5;6m";
+  const prefix = "\x1b]133;A\x07  \x1b[2m";
+  const link = "\x1b]8;;file:///fixture\x07";
+  const line = `${prefix}▸ ${link}read\x1b]8;;\x07\x1b[0m name   \x1b[39m`;
+  assert.equal(highlightFold(line, "\x1b[38;5;6m"),
+    `${prefix}${open}▸ ${link}read\x1b]8;;\x07\x1b[0m${open} name\x1b[24;39m   \x1b[39m`);
 });
 
 test("reflow preserves identity; a hidden child falls back to its parent or nearest surviving fold", () => {
