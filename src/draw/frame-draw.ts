@@ -29,28 +29,43 @@ export function stripBackgroundFills(line: string): string {
   return line.replace(BG_FILL_RE, "");
 }
 
-/** Set a base background without replacing content-owned fills (e.g. a diff pane). */
+/** Whether the last background operation sets a fill; undefined when it leaves it alone. */
+function backgroundOperation(escape: string): boolean | undefined {
+  const sgr = /^\x1b\[([\d;:]*)m$/.exec(escape);
+  if (!sgr) return;
+  // RGB channels and palette indexes (including 0 and 49) are operands,
+  // not independent SGR operations. The last background operation wins.
+  const codes = sgr[1]!.split(";");
+  let explicit: boolean | undefined;
+  for (let i = 0; i < codes.length; i++) {
+    const param = codes[i]!;
+    const op = Number(param.split(":", 1)[0]);
+    if (op === 0 || op === 49) explicit = false;
+    else if (op === 38 || op === 48 || op === 58) {
+      if (op === 48) explicit = true;
+      if (!param.includes(":")) i += codes[i + 1] === "2" ? 4 : 2;
+    } else if ((op >= 40 && op <= 47) || (op >= 100 && op <= 107)) explicit = true;
+  }
+  return explicit;
+}
+
+/** Tint the visible text span, not its outer whitespace or content-owned fills. */
 export function withBaseBackground(line: string, fill: string): string {
-  const body = line.replace(/\x1b\[([\d;:]*)m/g, (sgr, params: string) => {
-    if (params === "" || params === "0" || params === "49") return sgr + fill;
-    if (!/(?:^|;)(?:0?|49)(?:;|$)/.test(params)) return sgr;
-    // A compound SGR can both reset and set colors. Only re-arm if its last
-    // background operation was a reset. RGB channels and palette indexes
-    // (including 0 and 49) are operands, not independent SGR operations.
-    const codes = params.split(";");
-    let reset = false;
-    for (let i = 0; i < codes.length; i++) {
-      const param = codes[i]!;
-      const op = Number(param.split(":", 1)[0]);
-      if (op === 0 || op === 49) reset = true;
-      else if (op === 38 || op === 48 || op === 58) {
-        if (op === 48) reset = false;
-        if (!param.includes(":")) i += codes[i + 1] === "2" ? 4 : 2;
-      } else if ((op >= 40 && op <= 47) || (op >= 100 && op <= 107)) reset = false;
-    }
-    return reset ? sgr + fill : sgr;
+  const { plain, map } = visibleCharMap(line);
+  const first = plain.search(/\S/);
+  if (first < 0) return line;
+  const start = map[first]!;
+  const end = map[plain.trimEnd().length - 1]! + 1;
+  const left = line.slice(0, start);
+  let explicit = false;
+  for (const [escape] of left.matchAll(ESCAPE_RE)) explicit = backgroundOperation(escape) ?? explicit;
+  const open = explicit ? "" : fill;
+  const body = line.slice(start, end).replace(ESCAPE_RE, (escape) => {
+    const op = backgroundOperation(escape);
+    explicit = op ?? explicit;
+    return op === false ? escape + fill : escape;
   });
-  return fill + body + "\x1b[49m";
+  return left + open + body + (explicit ? "" : "\x1b[49m") + line.slice(end);
 }
 
 const TIME_TOKENS = /YYYY|MM?|DD?|HH?|mm|ss/g;

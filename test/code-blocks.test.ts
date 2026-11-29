@@ -196,8 +196,13 @@ test("final reply tint preserves the rendered Markdown, code rules, diff fills a
     assert.deepEqual(on.plain, off.plain);
     assert.deepEqual(cleanTranscriptRows(on.rows, 0, on.rows.length - 1), cleanTranscriptRows(off.rows, 0, off.rows.length - 1));
     const prose = on.plain.findIndex((line) => line.includes("Bold"));
-    assert.ok(on.rows[prose]!.includes(fill));
+    const proseRow = on.rows[prose]!;
+    assert.ok(proseRow.includes(fill + "Bold"), "tint starts at the first text cell, after indentation");
+    assert.match(proseRow, /\.\x1b\[49m +/, "right padding follows the tint reset");
     assert.ok(!off.rows[prose]!.includes(fill));
+    for (const [i, row] of on.plain.entries()) {
+      if (/^[ │]*$/.test(row)) assert.equal(on.rows[i], off.rows[i], "blank and spacing rows stay transparent");
+    }
     const rule = on.plain.findIndex((line) => line.includes(" diff "));
     for (const i of [0, 1, rule, on.rows.length - 1]) assert.equal(on.rows[i], off.rows[i], "gap, header, code rule and bottom are unchanged");
     const exceptBase = (row: string) => row.replaceAll(fill, "").replaceAll("\x1b[49m", "");
