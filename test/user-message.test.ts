@@ -11,7 +11,9 @@ initTheme("dark");
 
 const { patchContainerBoxes } = await import("../src/messages/message-frame.ts");
 const { USER_MESSAGE_TIME } = await import("../src/messages/user-message.ts");
-const { tidyEnabled } = await import("../src/live.ts");
+const { Container, Spacer } = await import("@earendil-works/pi-tui");
+const { harness, loadTidy } = await import("./renderer-harness.ts");
+const { default: tidy } = await import("../src/index.ts");
 const { InteractiveMode, UserMessageComponent } = await import("@earendil-works/pi-coding-agent");
 
 const W = 40;
@@ -33,32 +35,19 @@ test("drawing your messages as a rail records when each was sent", () => {
   }
 });
 
-test("the blank pi puts in front of your message becomes the two-row gap between runs", async () => {
-  const { installRunGaps } = await import("../src/messages/user-message.ts");
-  const { Container, Spacer } = await import("@earendil-works/pi-tui");
-  const proto = (InteractiveMode as any).prototype;
-  const original = proto.addMessageToChat;
-  // pi's own shape: a blank, then the message. A tool result adds no blank to widen.
-  proto.addMessageToChat = function (this: any, message: any) {
-    if (message.role === "user") this.chatContainer.addChild(new Spacer(1));
-    this.chatContainer.addChild(new UserMessageComponent(String(message.content) as never));
-  };
-  try {
-    installRunGaps();
-    const mode: any = { chatContainer: new Container() };
-    proto.addMessageToChat.call(mode, { role: "toolResult", content: "x" });
-    proto.addMessageToChat.call(mode, { role: "user", content: "next" });
-    const [, gap] = mode.chatContainer.children;
-    assert.ok(gap instanceof Spacer, "still a Spacer to whatever looks for pi's blank");
-    tidyEnabled.set(true);
-    assert.deepEqual(gap.render(W), ["", ""]);
-    tidyEnabled.set(false);
-    assert.equal(gap.render(W).length, 1, "off, pi's one row");
-    tidyEnabled.set(true);
-    installRunGaps();
-    proto.addMessageToChat.call(mode, { role: "user", content: "again" });
-    assert.equal(mode.chatContainer.children[3].render(W).length, 2, "a second install does not wrap twice");
-  } finally {
-    proto.addMessageToChat = original;
-  }
+test("a follow-up keeps pi's single spacer after the assistant, without adding a gap before the first prompt", () => {
+  loadTidy(tidy, harness().pi, { userMessageStyle: "frame", userMessageAlign: "center", icons: false, renderLatex: false, hexSwatches: false });
+  const chat = new Container();
+  const mode = Object.assign(Object.create(InteractiveMode.prototype), {
+    chatContainer: chat, getMarkdownThemeWithSettings: () => undefined, getMarkdownTransformers: () => [],
+  });
+  mode.addMessageToChat({ role: "user", content: "First", timestamp: 1 });
+  assert.ok(chat.children[0] instanceof UserMessageComponent);
+  mode.addMessageToChat({ role: "assistant", content: [{ type: "text", text: "Done" }], timestamp: 2 });
+  const before = chat.children.length;
+  mode.addMessageToChat({ role: "user", content: "Next", timestamp: 3 });
+  const [gap, next] = chat.children.slice(before);
+  assert.ok(next instanceof UserMessageComponent);
+  assert.ok(gap instanceof Spacer);
+  assert.equal(gap.render(W).length, 1);
 });

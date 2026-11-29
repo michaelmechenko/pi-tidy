@@ -29,7 +29,6 @@ import { agentRunning, chromeStyle, liveSlot, tidyEnabled } from "./live.ts";
 import { openTidySettingsPopup } from "./settings-popup.ts";
 import { patchBashExecutions } from "./messages/bash-mode-frame.ts";
 import { patchErrorLines } from "./messages/error-lines.ts";
-import { installRunGaps } from "./messages/user-message.ts";
 import { restoreColor, withHexSwatchesCached } from "./messages/hex-swatches.ts";
 import { transformLatexEnvironmentsCached } from "./messages/latex-environments.ts";
 import { createWriteCallComponent, formatWriteCallText } from "./tools/write-preview.ts";
@@ -531,8 +530,6 @@ export default function (pi: ExtensionAPI): void {
   pi.on("message_start", ({ message }) => { noteDelegateNotice(message); });
   // `/skill:<name>` is the prompt that started the turn: drawn as one (skill-prompt.ts).
   installSkillPrompts();
-  // Two blank rows between runs: the one pi puts in front of your message, widened.
-  installRunGaps();
 
   const unavailable: string[] = [];
   if (!hasRendererApi(pi)) {
