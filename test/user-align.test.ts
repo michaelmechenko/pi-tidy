@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initTheme, UserMessageComponent } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { Container, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { patchContainerBoxes } from "../src/messages/message-frame.ts";
+import { cleanTranscriptRows } from "../src/clean-copy.ts";
+import { USER_MESSAGE_TIME } from "../src/messages/user-message.ts";
 import { visibleText } from "../src/draw/frame-draw.ts";
 
 initTheme("dark");
@@ -46,6 +48,54 @@ test("right alignment preserves narrow, wide-character and multiline content", (
   }
 });
 
+test("center positions the box and split label, not individual text rows", () => {
+  const message = new UserMessageComponent("界面\nsecond line of a longer message");
+  (message as any)[USER_MESSAGE_TIME] = new Date(2025, 0, 1, 12, 34).getTime();
+  for (const width of [16, 59, 80, 121]) for (const userOpen of [false, true]) for (const userFill of [false, true]) {
+    const base = { ...options, userOpen, userFill, userMaxWidth: 24, headerStyle: "split" as const, timeFormat: "HH:mm" };
+    patchContainerBoxes(colors, base);
+    const left = message.render(width).map(visibleText);
+    patchContainerBoxes(colors, { ...base, userAlign: "center" });
+    const rows = message.render(width);
+    const plain = rows.map(visibleText);
+    const boxWidth = visibleWidth(left[0]!);
+    const indent = " ".repeat(Math.floor((width - boxWidth) / 2));
+    assert.deepEqual(plain.slice(1), left.slice(1).map((row) => indent + row));
+    const edge = plain[0]!.slice(indent.length);
+    assert.equal(visibleWidth(edge), boxWidth);
+    if (width >= 59) {
+      const label = /^.([─]+) (\u{f007} ── 12:34) ([─]+).$/u.exec(edge);
+      assert.ok(label, edge);
+      assert.ok([0, 1].includes(label[3]!.length - label[1]!.length));
+    }
+    assert.ok(rows[0]!.startsWith("\x1b]133;A\x07"));
+    const cleaned = cleanTranscriptRows(rows, 1, rows.length - 2).rows[0]!;
+    assert.equal(cleaned.text.trimEnd(), "界面");
+    assert.equal(cleaned.leftTrim, indent.length + 2);
+  }
+});
+
+test("centered Markdown gets its native pointer coordinates; margins don't claim selection", () => {
+  for (const userOpen of [false, true]) for (const width of [45, 80]) {
+    patchContainerBoxes(colors, { ...options, userOpen, userAlign: "center", userMaxWidth: 18 });
+    const message = new UserMessageComponent("First\nsecond");
+    const child = message.children[0]!;
+    const events: TuiMouseEvent[] = [];
+    child.handleMouse = (event) => { events.push(event); return { handled: true, capture: true }; };
+    const chat = new Container();
+    chat.addChild(message);
+    const rows = chat.render(width).map(visibleText);
+    const y = rows.findIndex((row) => row.includes("second"));
+    const x = rows[y]!.indexOf("second");
+    const press = { type: "press", button: "left", x, y, screenX: x, screenY: y, width, height: rows.length, shift: false, alt: false, ctrl: false } as const;
+    assert.equal(chat.handleMouse({ ...press, x: 0 }), undefined);
+    assert.equal(chat.handleMouse(press)?.target.component, child);
+    const native = child.render(18).map(visibleText);
+    const at = native.findIndex((row) => row.includes("second"));
+    assert.deepEqual(events.map((e) => [e.x, e.y, e.width, e.height]), [[native[at]!.indexOf("second"), at, 18, native.length]]);
+  }
+});
+
 test("a framed user message does not wait on frameMessages", () => {
   // `frameMessages: false` unframes compactions, branches and notices; your messages
   // follow their own style.
@@ -64,7 +114,7 @@ function opened(row: string): string {
 }
 
 test("a rail is the frame without its sides and corners: same rows, same cells", () => {
-  for (const userAlign of ["left", "right"] as const) {
+  for (const userAlign of ["left", "center", "right"] as const) {
     for (const icons of [true, false]) {
       const message = new UserMessageComponent("hello there\nsecond line");
       patchContainerBoxes(colors, { ...options, icons, userAlign });

@@ -29,6 +29,30 @@ export function stripBackgroundFills(line: string): string {
   return line.replace(BG_FILL_RE, "");
 }
 
+/** Set a base background without replacing content-owned fills (e.g. a diff pane). */
+export function withBaseBackground(line: string, fill: string): string {
+  const body = line.replace(/\x1b\[([\d;:]*)m/g, (sgr, params: string) => {
+    if (params === "" || params === "0" || params === "49") return sgr + fill;
+    if (!/(?:^|;)(?:0?|49)(?:;|$)/.test(params)) return sgr;
+    // A compound SGR can both reset and set colors. Only re-arm if its last
+    // background operation was a reset. RGB channels and palette indexes
+    // (including 0 and 49) are operands, not independent SGR operations.
+    const codes = params.split(";");
+    let reset = false;
+    for (let i = 0; i < codes.length; i++) {
+      const param = codes[i]!;
+      const op = Number(param.split(":", 1)[0]);
+      if (op === 0 || op === 49) reset = true;
+      else if (op === 38 || op === 48 || op === 58) {
+        if (op === 48) reset = false;
+        if (!param.includes(":")) i += codes[i + 1] === "2" ? 4 : 2;
+      } else if ((op >= 40 && op <= 47) || (op >= 100 && op <= 107)) reset = false;
+    }
+    return reset ? sgr + fill : sgr;
+  });
+  return fill + body + "\x1b[49m";
+}
+
 const TIME_TOKENS = /YYYY|MM?|DD?|HH?|mm|ss/g;
 
 /**
@@ -219,6 +243,12 @@ export function trimBlankEdges(lines: string[]): string[] {
 }
 
 export type HeaderStyle = "inline" | "split";
+export type MessageAlign = "left" | "center" | "right";
+
+/** Spare cells before the message (or its label); an odd cell stays on the right. */
+export function alignedInset(spare: number, align: MessageAlign): number {
+  return align === "center" ? Math.floor(spare / 2) : align === "right" ? spare : 0;
+}
 
 /**
  * What a message's top edge says: who it is from and when. `split` sets a rule between
@@ -252,7 +282,7 @@ export function labeledTopBorder(
   theme: ThemeLike,
   color: string,
   label: string,
-  align: "left" | "right" = "left",
+  align: MessageAlign = "left",
   lead = 1,
   /**
    * Cells the label really takes. A Nerd Font glyph draws one cell wider than
@@ -267,10 +297,8 @@ export function labeledTopBorder(
   const [left, right] = open ? ["─", "─"] : ["╭", "╮"];
   const rest = inner - 2 - lead - labelCells;
   if (rest < 1) return bc(`${left}${"─".repeat(inner)}${right}`);
-  const start = "─".repeat(lead);
-  return align === "right"
-    ? `${bc(`${left}${"─".repeat(rest)} `)}${label}${bc(` ${start}${right}`)}`
-    : `${bc(`${left}${start} `)}${label}${bc(` ${"─".repeat(rest)}${right}`)}`;
+  const before = lead + alignedInset(rest - lead, align);
+  return `${bc(`${left}${"─".repeat(before)} `)}${label}${bc(` ${"─".repeat(rest + lead - before)}${right}`)}`;
 }
 
 /** A rule with a label set into it: `─ label ─────`. Plain when the label does not fit. */

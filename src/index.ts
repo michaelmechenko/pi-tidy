@@ -320,6 +320,7 @@ function applyBaseConfig(config: TidyConfig): void {
   turnOptions.set({
     collapseTurns: config.collapseTurns,
     frameFinalReply: config.finalReplyStyle !== "off",
+    finalReplyBackground: config.finalReplyBackground,
     replyStyle: config.finalReplyStyle === "off" ? "frame" : config.finalReplyStyle,
     icons: config.icons,
     assistantColor: config.messageBorderColors.assistant,
