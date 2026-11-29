@@ -307,8 +307,10 @@ class ReplyBody extends Box {
         return start + paint(this.theme, this.color, "├") + rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule + joint + end;
       }
       const inner = sliceByColumn(clean, 1, width - 2);
-      const margin = this.margins[row - this.padY];
-      const tinted = this.fill && margin !== undefined ? withBaseBackground(inner, this.fill, margin) : inner;
+      // Only native Markdown rows own a gutter. Other reply body rows keep
+      // the original full-width tint; rules and outer edges are handled above.
+      const margin = this.margins[row - this.padY] ?? 0;
+      const tinted = this.fill ? withBaseBackground(inner, this.fill, margin) : inner;
       return start + this.side + tinted + (this.closed ? border : "") + end;
     });
   }

@@ -28,6 +28,7 @@ interface FixtureOptions {
   replyStyle?: "frame" | "rail";
   finalReplyBackground?: "off" | "customMessageBg";
   outputPad?: number;
+  stopReason?: "stop" | "length";
 }
 
 function fixture(text: string, options: FixtureOptions = {}) {
@@ -45,7 +46,7 @@ function fixture(text: string, options: FixtureOptions = {}) {
     splitDiff: options.splitDiff ?? true,
     splitDiffMinWidth: 72,
   });
-  const message: any = { role: "assistant", provider: "deepseek", model: "x", timestamp: 1100, durationMs: 10, stopReason: "stop", content: [{ type: "text", text }] };
+  const message: any = { role: "assistant", provider: "deepseek", model: "x", timestamp: 1100, durationMs: 10, stopReason: options.stopReason ?? "stop", content: [{ type: "text", text }] };
   const store = new TurnStore();
   turnStore.set(store);
   store.begin(1000);
@@ -222,8 +223,28 @@ test("Markdown tint leaves fixed matching gutters, not text-length gaps", () => 
     assert.deepEqual(tintColumns(rows[blankInMarkdown]!, fill), columns, "blank Markdown still has the same tinted interior");
     if (replyStyle === "frame") {
       const firstText = plain.findIndex((line) => line.includes("Short."));
-      assert.deepEqual(tintColumns(rows[firstText - 1]!, fill), [], "non-Markdown frame spacing stays transparent");
+      const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
+      assert.deepEqual(tintColumns(rows[firstText - 1]!, fill), fullBody, "frame spacing keeps the original full interior tint");
     }
+  }
+});
+
+test("native non-Markdown reply rows keep the original full interior tint", () => {
+  const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
+  const width = 79, outputPad = 3;
+  const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
+  for (const replyStyle of ["frame", "rail"] as const) {
+    const options = { width, outputPad, replyStyle, stopReason: "length" } as const;
+    const off = fixture("Partial **Markdown** reply.", options);
+    const on = fixture("Partial **Markdown** reply.", { ...options, finalReplyBackground: "customMessageBg" });
+    assert.deepEqual(on.plain, off.plain);
+    const message = on.plain.findIndex((line) => line.includes("Partial Markdown"));
+    const notice = on.plain.findIndex((line) => line.includes("Response was truncated"));
+    assert.ok(message > 0 && notice > message + 1, on.plain.join("\n"));
+    assert.deepEqual(tintColumns(on.rows[message]!, fill), fullBody.slice(outputPad, -outputPad));
+    assert.deepEqual(tintColumns(on.rows[notice - 1]!, fill), fullBody, "native separator is not a Markdown row");
+    assert.deepEqual(tintColumns(on.rows[notice]!, fill), fullBody, "native truncation notice has no transparent gutters");
+    assert.deepEqual(tintColumns(off.rows[notice]!, fill), [], "disabled tint still leaves the notice alone");
   }
 });
 

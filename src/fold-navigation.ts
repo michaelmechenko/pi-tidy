@@ -106,12 +106,14 @@ function viewport(scroll: ScrollView, anchored = false): Viewport {
 }
 
 export function highlightFold(line: string, foreground: string): string {
-  // Disclosure rows may sit on an open turn's rail. Treat only a glyph
-  // preceded by gutter characters as a fold marker, not one in a filename.
-  const gutter = /^[ │┃├└┼┬─╭╰╷╵┊╎]*(?=[▸▾▶])/.exec(visibleText(line));
-  const marker = gutter ? rawIndexOfVisible(line, gutter[0].length) : -1;
-  const prefix = marker >= 0 ? line.slice(0, marker)
-    : /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\)|\x1b\[[\d;:]*m| )*/.exec(line)![0];
+  const plain = visibleText(line);
+  // Start at a disclosure glyph after the gutter, not one inside a filename.
+  // Tool headers without a glyph start at their horizontal rule (or title),
+  // after any number of enclosing vertical rails, joints and spaces.
+  const gutter = /^[ │┃├└┼┬─╭╰╷╵┊╎]*(?=[▸▾▶])/.exec(plain) ?? /^[ │┃├└┼┬╭╰╷╵┊╎]*/.exec(plain)!;
+  const start = rawIndexOfVisible(line, gutter[0].length);
+  if (start < 0) return line;
+  const prefix = line.slice(0, start);
   // Retain the renderer's styles but reapply the selection after inline SGR.
   const body = line.slice(prefix.length);
   const tail = /(?:\x1b\[[\d;:]*m| )*$/.exec(body)![0];

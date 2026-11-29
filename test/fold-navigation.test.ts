@@ -67,7 +67,18 @@ test("selected group styling starts at its disclosure glyph, not the preceding r
       `${rails}\x1b[4m${accent}${marker} 7 calls\x1b[24;39m  `);
   }
   assert.equal(highlightFold("│ read file-▸.txt", accent),
-    `\x1b[4m${accent}│ read file-▸.txt\x1b[24;39m`, "a glyph in a filename is not a disclosure prefix");
+    `│ \x1b[4m${accent}read file-▸.txt\x1b[24;39m`, "a glyph in a filename is not a disclosure prefix");
+});
+
+test("tool selection skips every level of gutter and begins at the header rule or title", () => {
+  const accent = "\x1b[38;5;6m";
+  for (const gutter of ["  ", "│ │ ", "\x1b[38;5;8m│\x1b[39m │ │  ", "│ ├", "│ ╭"]) {
+    for (const tool of ["edit", "write"]) {
+      const title = `── ${tool} /tmp/file.ts ───`;
+      assert.equal(highlightFold(`${gutter}${title}  `, accent), `${gutter}\x1b[4m${accent}${title}\x1b[24;39m  `);
+    }
+  }
+  assert.equal(highlightFold("│ │ ✓ read file.ts", accent), `│ │ \x1b[4m${accent}✓ read file.ts\x1b[24;39m`);
 });
 
 test("reflow preserves identity; a hidden child falls back to its parent or nearest surviving fold", () => {
