@@ -167,6 +167,13 @@ test("the fold state is per box and survives a re-render", () => {
   assert.deepEqual(nestedSections({}), { script: false, output: false }, "another box starts shut");
 });
 
+test("a nested edit with a row budget still shows overflowing lines in full", () => {
+  const prefix = "x".repeat(60);
+  const diff = `-1 ${prefix}-old-tail\n+1 ${prefix}-new-tail`;
+  const rows = body([{ name: "edit", args: '{"path":"sample.ts"}', status: "ok", diff }], { width: 100 });
+  for (const side of ["old", "new"]) assert.ok(rows.some((row) => row.includes(`${prefix}-${side}-tail`)));
+});
+
 test("a nested edit's diff keeps diffContext lines around its change, panes or not", () => {
   const diff = [" 1 a", " 2 b", " 3 c", " 4 d", "-5 old", "+5 new", " 6 e", " 7 f", " 8 g", " 9 h"].join("\n");
   const calls = [{ id: "c/1", name: "edit", args: '{"path":"src/app.ts"}', status: "ok", durationMs: 2, diff }];

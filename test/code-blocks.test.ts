@@ -181,6 +181,12 @@ test("a diff block goes side by side through the same switch as an edit", () => 
   assert.match(panes, /const a = 2;/, panes);
 });
 
+test("a fenced diff still shows both overflowing lines in full", () => {
+  const prefix = "x".repeat(60);
+  const { plain } = fixture(`\`\`\`diff\n-${prefix}-old-tail\n+${prefix}-new-tail\n\`\`\``);
+  for (const side of ["old", "new"]) assert.ok(plain.some((row) => row.includes(`${prefix}-${side}-tail`)));
+});
+
 test("final reply tint preserves the rendered Markdown, code rules, diff fills and selection", () => {
   const text = `**Bold** and \`inline\`.\n\n\`\`\`diff\n${DIFF}\n\`\`\`\n`;
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;

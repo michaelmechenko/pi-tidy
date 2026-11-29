@@ -38,6 +38,8 @@ export interface SplitDiffInput {
    * the top of a diff on a large file would hide the change itself.
    */
   maxLines?: number;
+  /** Changed lines wider than a pane wrap at full width unless the caller requests a compact preview. */
+  overflow?: "wrap" | "compact";
   /**
    * Whether the diff carries line numbers the way pi serialises an edit
    * (`+12 text`). A `diff` block a model wrote has none (`+const a = 2;`): the
@@ -448,7 +450,7 @@ function renderCell(
   if (changed && emphasis && emphFill) {
     body = emphasize(body, emphasis.start, emphasis.end, emphFill, fill);
   }
-  body = pad(truncateToWidth(body, lay.content, ""), lay.content);
+  body = truncateToWidth(body, lay.content, changed ? "…" : "", true);
 
   const num = cell.num === null ? "" : String(cell.num);
   const label = num.padEnd(lay.numWidth);
@@ -490,7 +492,7 @@ function renderSummary(add: number, remove: number, width: number, palette: Pale
  * box in the transcript, every frame, and never hit.
  */
 export function renderSplitDiff(input: SplitDiffInput): SplitDiffOutput | null {
-  const { diff, width, theme, filePath } = input;
+  const { diff, width, theme, filePath, overflow = "wrap" } = input;
   const numbered = input.numbered ?? true;
   const parsed: ParsedLine[] = [];
   let content = 0;
@@ -533,15 +535,13 @@ export function renderSplitDiff(input: SplitDiffInput): SplitDiffOutput | null {
   // No "old │ new" header. Left is old and right is new, so it labelled
   // nothing; its labels are three cells wide where the number column is
   // often two, which put the rule one cell off every row below it.
-  // A pair the panes cannot show in full leaves the columns rather than losing
-  // the change at the cut. Decided per pair: pi writes one `-` block followed by
-  // one `+` block for every adjacent change, so keying this on the block would
-  // drag a short edit out of the panes just because its neighbour is long.
+  // Decide overflow per pair, not per +/- block: a short change beside a long
+  // one stays in the panes even when the long one wraps at full width.
   const rendered: RenderedRow[] = rows.map((row) => {
     if (row.kind === "skip") {
       return { lines: [pad(`${' '.repeat(PAD)}${label("…")}`, width)], changed: false };
     }
-    return overflowsPane(row, lay.content)
+    return overflow === "wrap" && overflowsPane(row, lay.content)
       ? renderWideRow(row, width, lay.numWidth, palette, highlight)
       : renderPaneRow(row, width, lay, palette, highlight, separator);
   });
