@@ -3,6 +3,7 @@ import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHea
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
+import { replyMarkdownMargins, type MarkdownMargins } from "./markdown-margins.ts";
 import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type QuoteChip } from "./code-blocks.ts";
 import { paint } from "../draw/paint.ts";
 import { FRAME_PADDING_Y, GAP_PART, GAP_RUN } from "../draw/rhythm.ts";
@@ -261,6 +262,7 @@ class ReplyBody extends Box {
   private color: string;
   private closed: boolean;
   private fill?: string;
+  private margins: MarkdownMargins;
   /** What stands in the left cell: the frame's side, the run's line through a rail, or nothing. */
   private side: string;
   /** Rows of the child that are a code block's rule, by index. */
@@ -274,7 +276,7 @@ class ReplyBody extends Box {
    * text pressed against a border is the cramped look, and a rail, with no border beside
    * the text, never has it.
    */
-  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill?: string) {
+  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill: string | undefined, margins: MarkdownMargins) {
     super(1, closed ? FRAME_PADDING_Y : 0);
     this.padY = closed ? FRAME_PADDING_Y : 0;
     this.theme = theme;
@@ -282,6 +284,7 @@ class ReplyBody extends Box {
     this.closed = closed;
     this.side = side;
     this.fill = fill;
+    this.margins = margins;
     this.rules = rules;
   }
   override render(width: number): string[] {
@@ -304,7 +307,8 @@ class ReplyBody extends Box {
         return start + paint(this.theme, this.color, "├") + rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule + joint + end;
       }
       const inner = sliceByColumn(clean, 1, width - 2);
-      const tinted = this.fill ? withBaseBackground(inner, this.fill) : inner;
+      const margin = this.margins[row - this.padY];
+      const tinted = this.fill && margin !== undefined ? withBaseBackground(inner, this.fill, margin) : inner;
       return start + this.side + tinted + (this.closed ? border : "") + end;
     });
   }
@@ -620,8 +624,10 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // change the model label or the Markdown. Pi closes theme.bg with SGR 49.
   const fill = framed && options.finalReplyBackground === "customMessageBg"
     ? theme.bg?.("customMessageBg", " ").split(" ", 1)[0] : undefined;
+  const margins = fill ? replyMarkdownMargins(drawn, component) : [];
+  const marginKey = margins.join(",");
   const revision = optionsRevision();
-  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
+  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.marginKey === marginKey && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
     component[LAYOUT] = cache.layout;
     installMouse(component);
     return withFolds(cache.out, targets);
@@ -673,7 +679,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
     // left edge to the bottom one: a frame's side, or the only vertical a rail has.
     const top = labeledTopBorder(width, theme, color, label, "left", lead, undefined, !frame);
     view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : RULE_GLYPH, "├") : top, 0, 0));
-    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill);
+    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, margins);
     box.addChild(source);
     view.addChild(box);
     const bottom = frame ? `╰${"─".repeat(width - 2)}╯` : `${railOpen ? "╰" : RULE_GLYPH}${RULE_GLYPH.repeat(width - 1)}`;
@@ -686,7 +692,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   const chipShift = framed ? 1 + (frame ? 0 : RAIL_CHIP_SHIFT) : 0;
   const layout = { view, header, headerRow: runGap, spans, bodyTop, chipShift };
   component[LAYOUT] = layout;
-  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, railOpen, runGap, stepGap, body, out, layout, toggle };
+  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, marginKey, railOpen, runGap, stepGap, body, out, layout, toggle };
   installMouse(component);
   return withFolds(out, targets);
 }

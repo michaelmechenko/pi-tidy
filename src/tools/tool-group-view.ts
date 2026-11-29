@@ -31,6 +31,7 @@ import {
   type HoverRow,
 } from "../hover.ts";
 import { messageOnRail, presentTurn, TURN_LAYOUT, TURN_RAIL_CELLS } from "../turns/turn-view.ts";
+import { markdownMargin, recordMarkdownMargins } from "../turns/markdown-margins.ts";
 import { folded, turnFor, turnOptions } from "../turns/turn-state.ts";
 import { toggleNestedSection, type NestedSection } from "./nested-body.ts";
 import { getTheme, type ThemeLike } from "../theme-access.ts";
@@ -1030,12 +1031,21 @@ class MessageView extends Container {
   private trimTop = 0;
   private rawHeight = 0;
   readonly targets: FoldTarget[] = [];
+  readonly markdownMargins?: Array<number | undefined>;
+
+  constructor(trackMarkdownMargins: boolean) {
+    super();
+    if (trackMarkdownMargins) this.markdownMargins = [];
+  }
 
   override render(width: number): readonly string[] {
     const lines = super.render(width);
     const trimmed = trimMessageEdges(lines);
     this.trimTop = trimmed.top;
     this.rawHeight = lines.length;
+    if (this.markdownMargins) {
+      recordMarkdownMargins(trimmed.lines, this.markdownMargins.slice(trimmed.top, trimmed.top + trimmed.lines.length));
+    }
     const targets = this.targets
       .map((target) => ({ ...target, row: target.row - trimmed.top }))
       .filter((target) => target.row >= 0 && target.row < trimmed.lines.length);
@@ -1078,7 +1088,7 @@ function restyleThinking(component: any, lines: readonly string[] | undefined, w
   const budget = Math.max(1, width - THOUGHT_LABEL_CELLS - 1);
   const liveTexts = thought?.live ? liveRowText(component, runs, runs.map(() => budget), Date.now()) : undefined;
   const spinner = thought?.live ? thinkingSpinner(Date.now()) : undefined;
-  const view = new MessageView();
+  const view = new MessageView(hideThinking);
   const hiddenMarkers: string[] | undefined = hideThinking ? [] : undefined;
   let cursor = 0;
   let viewRow = 0;
@@ -1112,6 +1122,10 @@ function restyleThinking(component: any, lines: readonly string[] | undefined, w
       const region = new MouseRegion(kid, () => undefined);
       region.render = () => rows;
       view.addChild(region);
+      const margin = markdownMargin(kid);
+      if (view.markdownMargins && margin !== undefined) {
+        for (let row = viewRow; row < viewRow + rows.length; row++) view.markdownMargins[row] = margin;
+      }
       viewRow += rows.length;
       continue;
     }

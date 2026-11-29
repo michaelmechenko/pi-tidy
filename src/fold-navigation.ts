@@ -3,6 +3,7 @@ import { isKeyRelease, isKeyRepeat, matchesKey, type KeyId, type ScrollView, typ
 import { foldsOn, type FoldTarget } from "./fold-targets.ts";
 import { tidyEnabled } from "./live.ts";
 import { getTheme } from "./theme-access.ts";
+import { rawIndexOfVisible, visibleText } from "./draw/frame-draw.ts";
 
 interface Viewport {
   top: number;
@@ -105,9 +106,13 @@ function viewport(scroll: ScrollView, anchored = false): Viewport {
 }
 
 export function highlightFold(line: string, foreground: string): string {
-  // Leave prompt-zone marks, leading indentation, and trailing fill alone.
+  // Disclosure rows may sit on an open turn's rail. Treat only a glyph
+  // preceded by gutter characters as a fold marker, not one in a filename.
+  const gutter = /^[ │┃├└┼┬─╭╰╷╵┊╎]*(?=[▸▾▶])/.exec(visibleText(line));
+  const marker = gutter ? rawIndexOfVisible(line, gutter[0].length) : -1;
+  const prefix = marker >= 0 ? line.slice(0, marker)
+    : /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\)|\x1b\[[\d;:]*m| )*/.exec(line)![0];
   // Retain the renderer's styles but reapply the selection after inline SGR.
-  const prefix = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\)|\x1b\[[\d;:]*m| )*/.exec(line)![0];
   const body = line.slice(prefix.length);
   const tail = /(?:\x1b\[[\d;:]*m| )*$/.exec(body)![0];
   const text = body.slice(0, body.length - tail.length);

@@ -283,6 +283,10 @@ def keyboard(pane):
     pane.expect('keyboard opens turn and retains its selected header', selected=header(TURNS, '▾'))
     pane.raw(NEWER)
     pane.expect('navigate to still-folded nested group', selected=r'[▸▶] 2 calls')
+    rail = r'^│(?=\s*[▸▶] 2 calls)'
+    styled = pane.tmux('capture-pane', '-ep')
+    require(any(re.search(rail, sgr_cells(row)[0]) for row in styled.splitlines()), 'fixture did not draw a rail before the selected group', styled)
+    require(not highlighted(styled, rail), 'selection underlined the rail before the disclosure glyph', styled)
     pane.raw(TOGGLE)
     pane.expect('keyboard opens group and retains its selected header', selected=r'▾ 2 calls')
     pane.raw(TOGGLE + NEWER + TOGGLE)
