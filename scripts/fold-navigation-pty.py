@@ -145,6 +145,17 @@ def highlighted(styled, pattern):
     return False
 
 
+def check_unselected_prefix(pane, pattern):
+    styled = pane.tmux('capture-pane', '-ep')
+    for row in styled.splitlines():
+        plain, underlined = sgr_cells(row)
+        match = re.search(pattern, plain)
+        if match:
+            require(not any(underlined[match.start():match.end()]), 'selection underlined the gutter', repr(row))
+            return
+    raise AssertionError(f'Fixture did not render gutter {pattern!r}:\n{styled}')
+
+
 class Pane:
     def __init__(self, root, env):
         config = root / 'tmux.conf'
@@ -283,10 +294,7 @@ def keyboard(pane):
     pane.expect('keyboard opens turn and retains its selected header', selected=header(TURNS, '▾'))
     pane.raw(NEWER)
     pane.expect('navigate to still-folded nested group', selected=r'[▸▶] 2 calls')
-    rail = r'^│(?=\s*[▸▶] 2 calls)'
-    styled = pane.tmux('capture-pane', '-ep')
-    require(any(re.search(rail, sgr_cells(row)[0]) for row in styled.splitlines()), 'fixture did not draw a rail before the selected group', styled)
-    require(not highlighted(styled, rail), 'selection underlined the rail before the disclosure glyph', styled)
+    check_unselected_prefix(pane, r'^│\s*(?=[▸▶] 2 calls)')
     pane.raw(TOGGLE)
     pane.expect('keyboard opens group and retains its selected header', selected=r'▾ 2 calls')
     pane.raw(TOGGLE + NEWER + TOGGLE)
@@ -294,6 +302,7 @@ def keyboard(pane):
                 absent=(body_a, body_b))
     pane.raw(NEWER)
     pane.expect('navigate to first nested result', selected=first)
+    check_unselected_prefix(pane, rf'^[ │┃├└┼┬]+(?=.*{first})')
     pane.tmux('send-keys', 'C-End')
     pane.expect('both results start folded', first, second, selected=first, absent=(body_a, body_b))
     pane.raw(TOGGLE)
