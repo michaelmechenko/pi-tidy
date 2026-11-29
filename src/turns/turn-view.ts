@@ -1,5 +1,5 @@
 import { Box, Container, Markdown, MouseRegion, Text, sliceByColumn, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText } from "../draw/frame-draw.ts";
+import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText, withBaseBackground } from "../draw/frame-draw.ts";
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type QuoteChip } from "./code-blocks.ts";
@@ -259,6 +259,7 @@ class ReplyBody extends Box {
   private theme: ThemeLike;
   private color: string;
   private closed: boolean;
+  private fill?: string;
   /** What stands in the left cell: the frame's side, the run's line through a rail, or nothing. */
   private side: string;
   /** Rows of the child that are a code block's rule, by index. */
@@ -272,13 +273,14 @@ class ReplyBody extends Box {
    * text pressed against a border is the cramped look, and a rail, with no border beside
    * the text, never has it.
    */
-  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number> = new Set()) {
+  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill?: string) {
     super(1, closed ? FRAME_PADDING_Y : 0);
     this.padY = closed ? FRAME_PADDING_Y : 0;
     this.theme = theme;
     this.color = color;
     this.closed = closed;
     this.side = side;
+    this.fill = fill;
     this.rules = rules;
   }
   override render(width: number): string[] {
@@ -300,7 +302,9 @@ class ReplyBody extends Box {
         if (!this.closed) return start + this.side + leadRule(sliceByColumn(clean, 1, width - 2), 1, rule) + end;
         return start + paint(this.theme, this.color, "├") + rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule + joint + end;
       }
-      return start + this.side + sliceByColumn(clean, 1, width - 2) + (this.closed ? border : "") + end;
+      const inner = sliceByColumn(clean, 1, width - 2);
+      const tinted = this.fill ? withBaseBackground(inner, this.fill) : inner;
+      return start + this.side + tinted + (this.closed ? border : "") + end;
     });
   }
 }
@@ -596,9 +600,13 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // (one with its release date in it) has to lose cells, not the whole row.
   const label = replyHeader ? clipToWidth(replyHeader.label, Math.max(1, width - 6), "…") : "";
   const lead = replyHeader?.lead ?? 1;
+  // Sample the active theme even on a cache hit: a theme switch need not
+  // change the model label or the Markdown. Pi closes theme.bg with SGR 49.
+  const fill = framed && options.finalReplyBackground === "customMessageBg"
+    ? theme.bg?.("customMessageBg", " ").split(" ", 1)[0] : undefined;
   const cache = component[CACHE];
   const revision = optionsRevision();
-  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
+  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
     component[LAYOUT] = cache.layout;
     installMouse(component);
     return cache.out;
@@ -650,7 +658,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
     // left edge to the bottom one: a frame's side, or the only vertical a rail has.
     const top = labeledTopBorder(width, theme, color, label, "left", lead, undefined, !frame);
     view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : RULE_GLYPH, "├") : top, 0, 0));
-    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules);
+    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill);
     box.addChild(source);
     view.addChild(box);
     const bottom = frame ? `╰${"─".repeat(width - 2)}╯` : `${railOpen ? "╰" : RULE_GLYPH}${RULE_GLYPH.repeat(width - 1)}`;
@@ -665,7 +673,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   const bodyTop = runGap + (header ? 1 : 0) + stepGap + (framed ? 1 : 0) + padding;
   const layout = { view, header, headerRow: runGap, spans, bodyTop, chipShift };
   component[LAYOUT] = layout;
-  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, railOpen, runGap, stepGap, body, out, layout };
+  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, railOpen, runGap, stepGap, body, out, layout };
   installMouse(component);
   return out;
 }

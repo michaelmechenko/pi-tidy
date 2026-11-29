@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { HeaderStyle } from "./draw/frame-draw.ts";
+import type { HeaderStyle, MessageAlign } from "./draw/frame-draw.ts";
 import type { Style } from "./live.ts";
 import type { UserMessageStyle } from "./messages/user-message.ts";
-import type { CollapseTurns, FinalReplyStyle } from "./turns/turn-state.ts";
+import type { CollapseTurns, FinalReplyBackground, FinalReplyStyle } from "./turns/turn-state.ts";
 
 export interface MessageBorderColors {
   /** The final reply's frame, an open run's rail and its `▾` marker. Also `#rrggbb`. */
@@ -28,11 +28,11 @@ export interface TidyConfig {
   style: Style;
   /**
    * Your messages: `style` unless set here, or "off" for pi's own. The frame hugs
-   * the text (up to `userMessageMaxWidth`) and can sit on the right.
+   * the text (up to `userMessageMaxWidth`).
    */
   userMessageStyle: UserMessageStyle;
   /** Alignment of your message and its label. */
-  userMessageAlign: "left" | "right";
+  userMessageAlign: MessageAlign;
   /**
    * The widest a framed user message's text renders before it wraps: `"auto"`
    * (the whole width), a fraction of the width (`0.7`), or a column count
@@ -50,6 +50,8 @@ export interface TidyConfig {
   collapseTurns: CollapseTurns;
   /** The settled final reply, full width: `style` unless set here, or "off" for pi's own. */
   finalReplyStyle: FinalReplyStyle;
+  /** Optional theme background for the body of a drawn final reply. */
+  finalReplyBackground: FinalReplyBackground;
   /** `auto`, or a pattern of `YYYY M MM D DD H HH mm ss` and literal text. */
   messageTimeFormat: string;
   /** What a message's top edge looks like: `inline` or `split`. */
@@ -190,6 +192,7 @@ const DEFAULTS: TidyConfig = {
   userMessageTime: true,
   collapseTurns: "afterRun",
   finalReplyStyle: "rail",
+  finalReplyBackground: "off",
   messageTimeFormat: "auto",
   messageHeaderStyle: "inline",
   replyMetrics: false,
@@ -302,12 +305,13 @@ export function parseConfig(toolbox: any): TidyConfig {
     // The pre-0.5 `frameUserMessages` needs no reading: `true` asked for the frame,
     // and `false` meant "leave them to pi-starline", which no longer draws them.
     userMessageStyle: surfaceStyle(toolbox?.userMessageStyle) ?? style,
-    userMessageAlign: toolbox?.userMessageAlign === "right" ? "right" : "left",
+    userMessageAlign: toolbox?.userMessageAlign === "center" || toolbox?.userMessageAlign === "right" ? toolbox.userMessageAlign : DEFAULTS.userMessageAlign,
     userMessageMaxWidth: userMaxWidth(toolbox?.userMessageMaxWidth),
     userMessageFill: typeof toolbox?.userMessageFill === "boolean" ? toolbox.userMessageFill : DEFAULTS.userMessageFill,
     userMessageTime: typeof toolbox?.userMessageTime === "boolean" ? toolbox.userMessageTime : DEFAULTS.userMessageTime,
     collapseTurns: ["off", "afterRun", "live"].includes(toolbox?.collapseTurns) ? toolbox.collapseTurns : DEFAULTS.collapseTurns,
     finalReplyStyle: finalReplyStyle(toolbox, style),
+    finalReplyBackground: toolbox?.finalReplyBackground === "customMessageBg" ? "customMessageBg" : DEFAULTS.finalReplyBackground,
     messageTimeFormat:
       typeof toolbox?.messageTimeFormat === "string" && toolbox.messageTimeFormat.trim()
         ? toolbox.messageTimeFormat

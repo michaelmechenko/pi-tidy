@@ -17,12 +17,15 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Markdown, visibleWidth } from "@earendil-works/pi-tui";
 import {
+  alignedInset,
+  blankEdges,
   clipToWidth,
   drawFrame,
   formatMessageTime,
   type HeaderStyle,
   italicDim,
   labeledTopBorder,
+  type MessageAlign,
   messageHeader,
   sameLines,
   stripBackgroundFills,
@@ -162,6 +165,8 @@ interface ContainerBoxInternals {
   render(width: number): string[];
   /** Where the extension component's rows ended up inside the frame we drew. */
   __customFrame?: { target: CustomRender; top: number; trimTop: number; inset: number; width: number; height: number; rows: number };
+  /** Map pointer coordinates back to pi's original user Markdown layout. */
+  __userFrame?: { x: number; bodyWidth: number; width: number; height: number; trimTop: number; rows: number };
   /** A notice Tidy drew itself: the rows a click on it may land on. */
   __noticeFrame?: { rows: number };
   __msgFrameCache?: { width: number; sample: string; revision: number; labelMinute: number; labelTime: number | undefined; lines: string[]; out: string[] };
@@ -189,7 +194,7 @@ export interface ContainerBoxOptions {
   /** Your messages are a rail (`userMessageStyle: "rail"`), whatever `tidy.style` is. */
   userOpen?: boolean;
   /** Align the framed user message and its label; other message kinds stay left. */
-  userAlign?: "left" | "right";
+  userAlign?: MessageAlign;
   /** The widest a framed user message's text gets: `"auto"`, a fraction of the width, or columns. */
   userMaxWidth?: number | "auto";
   /** The user message's edges take the whole width instead of hugging its text (#92). */
@@ -213,7 +218,7 @@ interface ResolvedContainerOptions {
   icons: boolean;
   includeUser: boolean;
   userOpen: boolean;
-  userAlign: "left" | "right";
+  userAlign: MessageAlign;
   userMaxWidth: number | "auto";
   userFill: boolean;
   userTime: boolean;
@@ -432,8 +437,12 @@ export function patchContainerBoxes(
         const iconInRow = icons && !isUserMessage;
         const boxWidth = isUserMessage ? userTextWidth(live.userMaxWidth, w) : w - 2;
         const raw = box.render(iconInRow ? w - 4 : boxWidth).map(stripBackgroundFills);
-        let content = trimBlankEdges(raw);
-        if (content.length === 0) return [];
+        const { start, end } = blankEdges(raw);
+        let content = start === 0 && end === raw.length ? raw : raw.slice(start, end);
+        if (content.length === 0) {
+          this.__userFrame = undefined;
+          return [];
+        }
         // A custom message's `[type]` row is a title too, and goes into the top
         // border with the spacer under it. Only the custom kind: a user
         // message's first row is its own text, which may well be a bare
@@ -455,6 +464,7 @@ export function patchContainerBoxes(
           cache.revision === revision &&
           cache.labelMinute === labelMinute &&
           cache.labelTime === userTime &&
+          (!isUserMessage || (this.__userFrame?.trimTop === start && this.__userFrame.height === raw.length)) &&
           sameLines(cache.lines, content)
         )
           return cache.out;
@@ -482,7 +492,11 @@ export function patchContainerBoxes(
           const frameWidth = live.userFill ? w : framed.width;
           const frame = drawFrame(framed.lines, frameWidth, theme, borderColor, undefined, live.userOpen);
           if (header) frame[0] = labeledTopBorder(frameWidth, theme, borderColor, header.label, align, header.lead, undefined, live.userOpen);
-          const indent = align === "right" ? " ".repeat(w - frameWidth) : "";
+          const indent = " ".repeat(alignedInset(w - frameWidth, align));
+          this.__userFrame = {
+            x: indent.length + 1, bodyWidth: Math.min(frameWidth - 2, boxWidth),
+            width: boxWidth, height: raw.length, trimTop: start, rows: framed.lines.length,
+          };
           out = indent ? frame.map((line) => indent + line) : frame;
         } else {
           const framed = drawFrame(content, w, theme, borderColor);
@@ -496,6 +510,7 @@ export function patchContainerBoxes(
         this.__msgFrameCache = { width: w, sample, revision, labelMinute, labelTime: userTime, lines: content, out };
         return out;
       } catch {
+        this.__userFrame = undefined;
         this.__customFrame = undefined;
         return originalRender.call(this, width);
       }
@@ -518,6 +533,13 @@ export function patchContainerBoxes(
         const message = (this as unknown as { message?: object }).message;
         if (message) noticeOpen.set(message, !(noticeOpen.get(message) ?? (this as unknown as { _expanded?: boolean })._expanded === true));
         return { handled: true, render: true };
+      }
+      const user = this.__userFrame;
+      if (isUserMessage && user) {
+        const x = event.x - user.x;
+        const y = event.y - 1; // top edge
+        if (x < 0 || x >= user.bodyWidth || y < 0 || y >= user.rows) return undefined;
+        return inheritedMouse?.call(this, { ...event, x, y: y + user.trimTop, width: user.width, height: user.height });
       }
       const geometry = this.__customFrame;
       const inside = geometry && event?.y >= geometry.top && event.y < geometry.top + geometry.rows;

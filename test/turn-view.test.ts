@@ -567,6 +567,47 @@ test("a time pattern reads tokens and leaves literal text alone", () => {
   assert.equal(formatMessageTime(new Date(2026, 0, 2, 3, 4).getTime(), "M/D H MM DD HH"), "1/2 3 01 02 03");
 });
 
+test("reply fill follows the active theme through resets without tinting the sides", (t) => {
+  const { answer } = fixture();
+  const options = turnOptions.get();
+  t.after(() => turnOptions.set(options));
+  turnOptions.set({ ...options, finalReplyBackground: "customMessageBg" });
+  const markdown = (answer as any).contentContainer.children.find((child: any) => child instanceof Markdown);
+  markdown.render = () => [" normal\x1b[0mreset\x1b[mdefault\x1b[44mblue\x1b[49mbase\x1b[0;31mred\x1b[0;48;5;49mshade\x1b[38;2;49;0;0mfg "];
+  const theme = getTheme() as { bg(color: string, text: string): string };
+  const bg = theme.bg.bind(theme);
+  let fill = "\x1b[43m";
+  t.mock.method(theme, "bg", (color: string, text: string) => color === "customMessageBg" ? fill + text + "\x1b[49m" : bg(color, text));
+  for (fill of ["\x1b[43m", "\x1b[45m"]) {
+    const row = answer.render(60).find((line) => line.includes("normal"))!;
+    assert.ok(row.includes(`normal\x1b[0m${fill}reset\x1b[m${fill}default\x1b[44mblue\x1b[49m${fill}base\x1b[0;31m${fill}red\x1b[0;48;5;49mshade\x1b[38;2;49;0;0mfg`), row);
+    assert.ok(row.indexOf("│") < row.indexOf(fill));
+    assert.ok(row.lastIndexOf("\x1b[49m") < row.lastIndexOf("│"));
+  }
+});
+
+test("the reply tint leaves streaming, process, tools and an unstyled final reply alone", (t) => {
+  const initial = turnOptions.get();
+  t.after(() => turnOptions.set(initial));
+  for (const settled of [false, true]) for (const styled of [false, true]) {
+    const { chat, store } = fixture("afterRun", settled);
+    store.byTool.get("a")!.open = true;
+    const options = { ...turnOptions.get(), frameFinalReply: styled };
+    turnOptions.set({ ...options, finalReplyBackground: "off" });
+    frame(chat);
+    const off = chat.render(W);
+    turnOptions.set({ ...options, finalReplyBackground: "customMessageBg" });
+    const on = chat.render(W);
+    if (!settled || !styled) assert.deepEqual(on, off);
+    else {
+      const top = on.findIndex((row) => row.includes("claude-sonnet-4-5"));
+      assert.ok(top > 0);
+      assert.deepEqual(on.slice(0, top + 1), off.slice(0, top + 1));
+      assert.notDeepEqual(on, off);
+    }
+  }
+});
+
 test("the final frame takes the assistant color and the time format", () => {
   const { chat } = fixture();
   const options = turnOptions.get();

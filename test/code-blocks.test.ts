@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AssistantMessageComponent, ToolExecutionComponent, UserMessageComponent, createReadToolDefinition, initTheme } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { getTheme } from "../src/theme-access.ts";
 import { cleanTranscriptRows } from "../src/clean-copy.ts";
 import { setClipboardWriter } from "../src/clipboard.ts";
 import { disableHoverForTests, enableHoverForTests, resetHover } from "../src/hover.ts";
@@ -25,6 +26,7 @@ interface FixtureOptions {
   codeBlocks?: boolean;
   splitDiff?: boolean;
   replyStyle?: "frame" | "rail";
+  finalReplyBackground?: "off" | "customMessageBg";
 }
 
 function fixture(text: string, options: FixtureOptions = {}) {
@@ -36,6 +38,7 @@ function fixture(text: string, options: FixtureOptions = {}) {
     collapseTurns: "afterRun",
     frameFinalReply: true,
     replyStyle: options.replyStyle ?? "frame",
+    finalReplyBackground: options.finalReplyBackground ?? "off",
     icons: true,
     codeBlocks: options.codeBlocks ?? true,
     splitDiff: options.splitDiff ?? true,
@@ -178,6 +181,29 @@ test("a diff block goes side by side through the same switch as an edit", () => 
   assert.match(panes, /const a = 2;/, panes);
 });
 
+test("final reply tint preserves the rendered Markdown, code rules, diff fills and selection", () => {
+  const text = `**Bold** and \`inline\`.\n\n\`\`\`diff\n${DIFF}\n\`\`\`\n`;
+  const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
+  for (const replyStyle of ["frame", "rail"] as const) for (const width of [40, 79, 120]) {
+    const off = fixture(text, { replyStyle, width });
+    const on = fixture(text, { replyStyle, width, finalReplyBackground: "customMessageBg" });
+    assert.deepEqual(on.plain, off.plain);
+    assert.deepEqual(cleanTranscriptRows(on.rows, 0, on.rows.length - 1), cleanTranscriptRows(off.rows, 0, off.rows.length - 1));
+    const prose = on.plain.findIndex((line) => line.includes("Bold"));
+    assert.ok(on.rows[prose]!.includes(fill));
+    assert.ok(!off.rows[prose]!.includes(fill));
+    const rule = on.plain.findIndex((line) => line.includes(" diff "));
+    for (const i of [0, 1, rule, on.rows.length - 1]) assert.equal(on.rows[i], off.rows[i], "gap, header, code rule and bottom are unchanged");
+    const exceptBase = (row: string) => row.replaceAll(fill, "").replaceAll("\x1b[49m", "");
+    assert.deepEqual(on.rows.map(exceptBase), off.rows.map(exceptBase), "including all foregrounds and OSC markers");
+    if (width >= 79) {
+      const pane = off.rows.find((row) => row.includes("const") && /\x1b\[48;/.test(row));
+      assert.ok(pane, "the real wide Markdown diff has nested row and word backgrounds");
+      assert.ok(on.rows[off.rows.indexOf(pane)]!.includes("\x1b[49m" + fill), "leaving a pane restores the reply background");
+    }
+  }
+});
+
 test("a narrow row keeps the unified body between the same rules", () => {
   const { plain } = fixture(`\`\`\`diff\n${DIFF}\n\`\`\`\n`, { width: 60 });
   const open = plain.findIndex((line) => line.includes(" diff "));
@@ -216,7 +242,7 @@ test("a rail reply's chip copies from where it is drawn, and the cell in front o
   const written: string[] = [];
   setClipboardWriter(async (text) => { written.push(text); });
   try {
-    const { chat, plain } = fixture(`\`\`\`fish\n${FISH}\n\`\`\`\n`, { replyStyle: "rail" });
+    const { chat, plain } = fixture(`\`\`\`fish\n${FISH}\n\`\`\`\n`, { replyStyle: "rail", finalReplyBackground: "customMessageBg" });
     const y = plain.findIndex((line) => line.includes(" fish "));
     const x = plain[y]!.indexOf(CHIP.copy);
     click(chat, x - 1, y, W, plain.length);

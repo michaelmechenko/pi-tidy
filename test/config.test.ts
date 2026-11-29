@@ -106,10 +106,18 @@ test("`rules`, the rail's name before 0.11, reads as a rail on either surface", 
   });
 });
 
-test("user alignment defaults left and accepts only right as an override", () => {
+test("user alignment accepts center and right, otherwise defaults left", () => {
   for (const value of [undefined, "left", "right", "center", 1]) {
     withSettings({ tidy: { userMessageAlign: value } }, () => {
-      assert.equal(loadConfig().userMessageAlign, value === "right" ? "right" : "left");
+      assert.equal(loadConfig().userMessageAlign, value === "center" || value === "right" ? value : "left");
+    });
+  }
+});
+
+test("the final reply background requires the explicit theme role", () => {
+  for (const value of [undefined, true, "accent", "off", "customMessageBg"]) {
+    withSettings({ tidy: { finalReplyBackground: value } }, () => {
+      assert.equal(loadConfig().finalReplyBackground, value === "customMessageBg" ? value : "off");
     });
   }
 });

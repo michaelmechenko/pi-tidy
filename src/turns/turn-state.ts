@@ -4,6 +4,7 @@ import { nestedBreakdown, type BreakdownEntry } from "../tools/tool-groups.ts";
 import { nestedCallFailed, nestedCallIds, nestedCallsOf } from "../tools/nested-calls.ts";
 
 export type CollapseTurns = "off" | "afterRun" | "live";
+export type FinalReplyBackground = "off" | "customMessageBg";
 export type FinalReplyStyle = "frame" | "rail" | "off";
 export type TurnOutcome = "running" | "completed" | "interrupted" | "error" | "incomplete" | "unknown";
 export interface LlmStepMetrics {
@@ -379,6 +380,7 @@ export const turnOptions = liveSlot("turn-presentation-options", {
   splitDiffMinWidth: 72,
   /** How a drawn final reply looks; `frameFinalReply` says whether it is drawn. */
   replyStyle: "frame" as Exclude<FinalReplyStyle, "off">,
+  finalReplyBackground: "off" as FinalReplyBackground,
   icons: true,
   assistantColor: "border",
   timeFormat: "auto",
