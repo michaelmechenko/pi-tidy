@@ -47,6 +47,15 @@ test("fenced code side bands extend to both reply edges", () => {
     "a wrapped row without its normal two padding cells still keeps every code cell tinted");
 });
 
+test("nested code mirrors the left gutter without removing tint behind wide code", () => {
+  const fill = "\x1b[43m";
+  const reset = "\x1b[49m";
+  const gutters = { left: 2, right: 13, symmetric: true };
+  assert.equal(withBaseBackground("    short     ", fill, gutters), `    ${fill}short ${reset}    `);
+  assert.equal(withBaseBackground("    abcde界   ", fill, gutters), `    ${fill}abcde界${reset}   `,
+    "a long line can use the padding without losing its background or splitting a wide glyph");
+});
+
 test("fenced code gutters preserve explicit diff fills", () => {
   const fill = "\x1b[43m";
   const span = "\x1b[48;5;49m";
