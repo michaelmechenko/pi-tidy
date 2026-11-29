@@ -53,6 +53,8 @@ export interface CodeGutters {
   /** Fenced block's bounds in terminal cells, with an exclusive right edge. */
   left: number;
   right: number;
+  /** Nested blocks mirror their leading indent on the right. */
+  symmetric?: boolean;
 }
 
 /** Tint the reply row, or just the fenced code interior when bounds are supplied. */
@@ -76,8 +78,19 @@ export function withBaseBackground(line: string, fill: string, gutters?: CodeGut
   if (left === undefined || right === undefined) return full();
   // Include the code padding in each transparent side band, but never cut
   // a visible glyph, including on a wrapped row without its usual padding.
-  const first = left + (plain.slice(left, left + 2) === "  " ? 2 : 0);
-  const end = right - (plain.slice(right - 2, right) === "  " ? 2 : 0);
+  const leadingPad = plain.slice(left, left + 2) === "  " ? 2 : 0;
+  const first = left + leadingPad;
+  let end = right - (plain.slice(right - 2, right) === "  " ? 2 : 0);
+  if (gutters.symmetric) {
+    // Lists and quotes only indent on the left. Mirror that inset on the
+    // right, removing padding rather than tint behind visible code.
+    const mirrored = visibleWidth(plain) - gutters.left - leadingPad;
+    if (mirrored > gutters.left + leadingPad) {
+      const contentEnd = plain.slice(0, end).trimEnd();
+      const boundary = indexAt(Math.max(mirrored, visibleWidth(contentEnd)));
+      if (boundary !== undefined) end = Math.min(end, boundary);
+    }
+  }
   const from = map[first], last = map[end - 1];
   if (first >= end || from === undefined || last === undefined) return full();
   const before = paintPart(line.slice(0, from), false);

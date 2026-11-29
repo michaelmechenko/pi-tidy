@@ -298,14 +298,14 @@ function bodyRows(text: string, lang: string, width: number, indent: number, opt
 }
 
 /**
- * A row's visible text with a quote's border or a list item's marker taken off, and
- * whether it had one. What is left is the rule's own glyphs and its label.
+ * A row's visible text without enclosing quote borders or list markers, plus
+ * whether any were present. What's left is the rule's own glyphs and label.
  */
 function ruleText(row: string): { bare: string; prefixed: boolean } {
   // A quote's chip sits in front of the border, so a block that opens on the quote's
   // first row is met through it: `󰆒│ ─ fish ─` is still the block's opening rule.
   const text = visibleText(row).trim().replace(new RegExp(`^${COPY_CHIP}\\s*`), "");
-  const prefix = /^(?:[│>]\s*|\d+[.)]\s+)/.exec(text);
+  const prefix = /^(?:[│>]\s*|(?:\d+[.)]|[-+*])\s+)+/.exec(text);
   return prefix ? { bare: text.slice(prefix[0].length).trim(), prefixed: true } : { bare: text, prefixed: false };
 }
 
@@ -317,18 +317,18 @@ function isOpening(bare: string, block: CodeBlock): boolean {
   return bare.startsWith(label) && /^─*$/.test(bare.slice(label.length).trim());
 }
 
-export interface CodeBodySpan extends CodeGutters {
-  /** Body rows only: opening and closing rules are excluded. */
+export interface CodeSpan extends CodeGutters {
+  /** Inclusive row range, from the opening rule to the closing rule. */
   from: number;
   to: number;
 }
 
 /** Locate the matched fence rules, copy chips and code-body rows in the rendered reply. */
-export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]): { rules: number[]; spans: ChipSpan[]; opens: Map<number, number>; codeBodies: CodeBodySpan[] } {
+export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]): { rules: number[]; spans: ChipSpan[]; opens: Map<number, number>; codeSpans: CodeSpan[] } {
   const rules: number[] = [];
   const spans: ChipSpan[] = [];
   const opens = new Map<number, number>();
-  const codeBodies: CodeBodySpan[] = [];
+  const codeSpans: CodeSpan[] = [];
   let openingRow = -1;
   let openingRight = 0;
   let next = 0;
@@ -347,7 +347,7 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
       const right = visibleWidth(drawn.trimEnd());
       if (bare !== block.close && right !== openingRight) continue;
       const left = right - visibleWidth(bare);
-      if (row > openingRow + 1) codeBodies.push({ from: openingRow + 1, to: row, left, right });
+      codeSpans.push({ from: openingRow, to: row, left, right, symmetric: block.nested || prefixed });
       // Only a rule with nothing in front can take the frame's corner. A quote or a
       // list marker pushes it right, and so does a nested block's tab, so both stay
       // a plain row: a joint in the middle of a frame is not a joint.
@@ -369,7 +369,7 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
     }
     pending = false;
   }
-  return { rules, spans, opens, codeBodies };
+  return { rules, spans, opens, codeSpans };
 }
 
 

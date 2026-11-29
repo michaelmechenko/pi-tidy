@@ -3,7 +3,7 @@ import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHea
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
-import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type CodeBodySpan, type QuoteChip } from "./code-blocks.ts";
+import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type CodeSpan, type QuoteChip } from "./code-blocks.ts";
 import { paint } from "../draw/paint.ts";
 import { FRAME_PADDING_Y, GAP_PART, GAP_RUN } from "../draw/rhythm.ts";
 import { optionsRevision, tidyEnabled } from "../live.ts";
@@ -261,7 +261,7 @@ class ReplyBody extends Box {
   private color: string;
   private closed: boolean;
   private fill?: string;
-  private codeBodies: readonly CodeBodySpan[];
+  private codeSpans: readonly CodeSpan[];
   /** What stands in the left cell: the frame's side, the run's line through a rail, or nothing. */
   private side: string;
   /** Rows of the child that are a code block's rule, by index. */
@@ -275,7 +275,7 @@ class ReplyBody extends Box {
    * text pressed against a border is the cramped look, and a rail, with no border beside
    * the text, never has it.
    */
-  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill: string | undefined, codeBodies: readonly CodeBodySpan[]) {
+  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill: string | undefined, codeSpans: readonly CodeSpan[]) {
     super(1, closed ? FRAME_PADDING_Y : 0);
     this.padY = closed ? FRAME_PADDING_Y : 0;
     this.theme = theme;
@@ -283,7 +283,7 @@ class ReplyBody extends Box {
     this.closed = closed;
     this.side = side;
     this.fill = fill;
-    this.codeBodies = codeBodies;
+    this.codeSpans = codeSpans;
     this.rules = rules;
   }
   override render(width: number): string[] {
@@ -307,12 +307,13 @@ class ReplyBody extends Box {
         return start + paint(this.theme, this.color, "├") + rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule + joint + end;
       }
       const inner = sliceByColumn(clean, 1, width - 2);
-      // Only rows between a matched fence's rules own these two-cell gutters.
       const bodyRow = row - this.padY;
-      while (this.codeBodies[blockIndex] && bodyRow >= this.codeBodies[blockIndex]!.to) blockIndex++;
-      const block = this.codeBodies[blockIndex];
-      const gutters = block && bodyRow >= block.from ? block : undefined;
-      const tinted = this.fill ? withBaseBackground(inner, this.fill, gutters) : inner;
+      while (this.codeSpans[blockIndex] && bodyRow > this.codeSpans[blockIndex]!.to) blockIndex++;
+      const block = this.codeSpans[blockIndex];
+      const fence = block && bodyRow >= block.from ? block : undefined;
+      // Nested rules don't join the frame, but their rows are transparent too.
+      const onRule = fence && (bodyRow === fence.from || bodyRow === fence.to);
+      const tinted = this.fill && !onRule ? withBaseBackground(inner, this.fill, fence) : inner;
       return start + this.side + tinted + (this.closed ? border : "") + end;
     });
   }
@@ -545,7 +546,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
       : draw(framed ? width - 2 : width, framed);
   const frame = options.replyStyle === "frame";
   // Measured before a rail goes on: once it is there, its `│` and a quote's border read alike.
-  const ruled = code ? ruleRows(drawn, code.blocks) : { rules: [], spans: [], codeBodies: [] };
+  const ruled = code ? ruleRows(drawn, code.blocks) : { rules: [], spans: [], codeSpans: [] };
   const rules = new Set(ruled.rules);
   // On the run's line the chip moves past the line, and on a rail one cell more (`leadRule`).
   const shift = TURN_RAIL_CELLS + (frame ? 0 : RAIL_CHIP_SHIFT);
@@ -628,10 +629,10 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // change the model label or the Markdown. Pi closes theme.bg with SGR 49.
   const fill = framed && options.finalReplyBackground === "customMessageBg"
     ? theme.bg?.("customMessageBg", " ").split(" ", 1)[0] : undefined;
-  const codeBodies = fill ? (railed ? ruled.codeBodies.map((block) => ({
+  const codeSpans = fill ? (railed ? ruled.codeSpans.map((block) => ({
     ...block, left: block.left + TURN_RAIL_CELLS, right: block.right + TURN_RAIL_CELLS,
-  })) : ruled.codeBodies) : [];
-  const gutterKey = codeBodies.map(({ from, to, left, right }) => `${from},${to},${left},${right}`).join(";");
+  })) : ruled.codeSpans) : [];
+  const gutterKey = codeSpans.map(({ from, to, left, right, symmetric }) => `${from},${to},${left},${right},${Boolean(symmetric)}`).join(";");
   const revision = optionsRevision();
   if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.gutterKey === gutterKey && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
     component[LAYOUT] = cache.layout;
@@ -685,7 +686,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
     // left edge to the bottom one: a frame's side, or the only vertical a rail has.
     const top = labeledTopBorder(width, theme, color, label, "left", lead, undefined, !frame);
     view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : RULE_GLYPH, "├") : top, 0, 0));
-    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, codeBodies);
+    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, codeSpans);
     box.addChild(source);
     view.addChild(box);
     const bottom = frame ? `╰${"─".repeat(width - 2)}╯` : `${railOpen ? "╰" : RULE_GLYPH}${RULE_GLYPH.repeat(width - 1)}`;

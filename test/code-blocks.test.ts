@@ -231,21 +231,34 @@ test("only fenced code rows clear their gutters out to both reply edges", () => 
   }
 });
 
-test("a nested block's gutters also clear the list indent out to the reply edges", () => {
+test("nested fences have transparent rules and equal gutters at both reply edges", () => {
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
-  const width = 79;
-  const text = "1. List prose.\n\n   ```ini\n   nested = 1\n   ```\n\nUnnested prose.";
-  const { rows, plain } = fixture(text, { replyStyle: "rail", width, finalReplyBackground: "customMessageBg" });
-  const code = plain.findIndex((line) => line.includes("nested = 1"));
-  const rule = plain[code + 1]!;
-  const left = rule.indexOf("─"), right = rule.lastIndexOf("─") + 1;
-  assert.ok(code >= 0 && left > 2 && right > left + 4, plain.join("\n"));
-  const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
-  const expected = fullBody.filter((col) => col >= left + 2 && col < right - 2);
-  assert.deepEqual(tintColumns(rows[code]!, fill), expected);
-  for (const marker of ["List prose.", "Unnested prose."]) {
-    const row = plain.findIndex((line) => line.includes(marker));
-    assert.deepEqual(tintColumns(rows[row]!, fill), fullBody);
+  const blocks = [
+    "1. List prose.\n\n   ```ini\n   nested = 1\n\n       longer = 2\n   ```",
+    "> List prose.\n>\n> ```ini\n> nested = 1\n>\n>     longer = 2\n> ```",
+    "10. ```ini\n    nested = 1\n\n        longer = 2\n    ```\n\nList prose.",
+    "- ```ini\n  nested = 1\n\n      longer = 2\n  ```\n\nList prose.",
+    "> > List prose.\n> >\n> > ```ini\n> > nested = 1\n> >\n> >     longer = 2\n> > ```",
+  ];
+  for (const block of blocks) for (const replyStyle of ["rail", "frame"] as const) for (const width of [42, 79]) {
+    const text = `${block}\n\nUnnested prose.`;
+    const { rows, plain } = fixture(text, { replyStyle, width, finalReplyBackground: "customMessageBg" });
+    const code = plain.findIndex((line) => line.includes("nested = 1"));
+    const last = plain.findIndex((line) => line.includes("longer = 2"));
+    assert.equal(last, code + 2, plain.join("\n"));
+    const left = plain[code]!.indexOf("nested = 1");
+    assert.ok(code > 0 && left > 4, plain.join("\n"));
+    const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
+    const expected = fullBody.filter((col) => col >= left && col < width - left);
+    for (let row = code; row <= last; row++) assert.deepEqual(tintColumns(rows[row]!, fill), expected, "equal side bands, including on a blank row");
+    for (const row of [code - 1, last + 1]) {
+      assert.match(plain[row]!, /─{2,}/, "the fence rule is still drawn");
+      assert.deepEqual(tintColumns(rows[row]!, fill), [], "the whole rule row is transparent");
+    }
+    for (const marker of ["List prose.", "Unnested prose."]) {
+      const row = plain.findIndex((line) => line.includes(marker));
+      assert.deepEqual(tintColumns(rows[row]!, fill), fullBody, "neighboring prose is still fully tinted");
+    }
   }
 });
 

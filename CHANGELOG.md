@@ -14,7 +14,7 @@ What changed in each released version of pi-tidy (published as
 
 ### Fixed
 
-- On fenced code body rows, transparent gutters extend out to the reply edges, including around nested blocks. The code interior, prose, separators, fence rules, and explicit syntax/diff colors keep their existing styling.
+- Fenced code body gutters extend to the reply edges. Nested blocks mirror the left indent on the right without removing tint behind code, and their opening and closing rules stay transparent like top-level fences. Prose, separators, and explicit syntax/diff colors are unchanged.
 - Selected folds keep their enclosing rails and indentation unchanged. The underline and selection color start at the disclosure glyph or, for tool calls like edit and write, the header’s rule or title.
 - Keyboard-selected fold text is underlined in the theme’s yellow `warning` color instead of reversing the whole row. Navigating to a turn fold reveals up to four rows above it to retain the user prompt.
 - Only one blank row separates a reply from your next prompt, in both frame and rail styles.
