@@ -207,8 +207,8 @@ function tintColumns(row: string, fill: string): number[] {
   return columns;
 }
 
-test("every row of a fenced code block is transparent, including blank code rows", () => {
-  const text = "Short **prose** with `inline code`.\n\n```ini\n    indented_fixture = 1\n\nshort = 2\n```\n\nAnother paragraph.";
+test("the fenced block and its adjacent blank rows are transparent, but prose gaps stay tinted", () => {
+  const text = "Intro.\n\nShort **prose** with `inline code`.\n\n```ini\n    indented_fixture = 1\n\nshort = 2\n```\n\nAnother paragraph.";
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
   for (const replyStyle of ["frame", "rail"] as const) for (const width of [40, 79]) for (const outputPad of [1, 3]) {
     const { rows, plain } = fixture(text, { replyStyle, width, outputPad, finalReplyBackground: "customMessageBg" });
@@ -217,15 +217,19 @@ test("every row of a fenced code block is transparent, including blank code rows
     const code = plain.findIndex((line) => line.includes("indented_fixture"));
     const after = plain.findIndex((line) => line.includes("Another paragraph."));
     assert.ok(first >= 0 && code > first && after > code);
-    for (const index of [first, first + 1, after]) {
+    for (const index of [first - 1, first, after]) {
       assert.deepEqual(tintColumns(rows[index]!, fill), fullBody, `${replyStyle}/${width}/${outputPad}: full prose or separator row`);
     }
-    for (const index of [code, code + 1, code + 2]) {
+    assert.equal(after, code + 5, "one blank row follows the closing rule");
+    for (const index of [code - 2, code, code + 1, code + 2, after - 1]) {
       assert.deepEqual(tintColumns(rows[index]!, fill), [], `${replyStyle}/${width}/${outputPad}: code row ${index - code}`);
     }
     assert.deepEqual(tintColumns(rows[code - 1]!, fill), [], "opening rule is unchanged");
     assert.deepEqual(tintColumns(rows[code + 3]!, fill), [], "closing rule is unchanged");
-    if (replyStyle === "frame") assert.deepEqual(tintColumns(rows[first - 1]!, fill), fullBody, "frame spacing is unchanged");
+    if (replyStyle === "frame") {
+      const intro = plain.findIndex((line) => line.includes("Intro."));
+      assert.deepEqual(tintColumns(rows[intro - 1]!, fill), fullBody, "frame padding next to prose stays tinted");
+    }
   }
 });
 
@@ -254,6 +258,19 @@ test("fenced code in a list or quote is transparent from opening to closing rule
     for (const marker of ["List prose.", "Unnested prose."]) {
       const row = plain.findIndex((line) => line.includes(marker));
       assert.deepEqual(tintColumns(rows[row]!, fill), fullBody, "neighboring prose is still fully tinted");
+    }
+  }
+});
+
+test("quote rails and frame padding can border a fence without picking up the reply tint", () => {
+  const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
+  for (const text of ["```ini\nx = 1\n```", "> Before.\n>\n> ```ini\n> x = 1\n> ```\n>\n> After."]) {
+    const { rows, plain } = fixture(text, { finalReplyBackground: "customMessageBg" });
+    const code = plain.findIndex((line) => line.includes("x = 1"));
+    assert.ok(code >= 2 && code + 2 < rows.length, plain.join("\n"));
+    for (const row of [code - 2, code + 2]) {
+      assert.match(plain[row]!, /^[│\s]+$/, plain.join("\n"));
+      assert.deepEqual(tintColumns(rows[row]!, fill), []);
     }
   }
 });

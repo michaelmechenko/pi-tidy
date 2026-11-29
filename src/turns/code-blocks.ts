@@ -317,8 +317,14 @@ function isOpening(bare: string, block: CodeBlock): boolean {
   return bare.startsWith(label) && /^─*$/.test(bare.slice(label.length).trim());
 }
 
+/** A missing body row is blank too: in a frame, the adjacent row is then its padding. */
+function fenceSpacer(row: string | undefined, nested = false): boolean {
+  const text = visibleText(row ?? "").trim();
+  return !text || (nested && /^(?:│\s*)+$/.test(text));
+}
+
 export interface CodeSpan {
-  /** Inclusive row range, from the opening rule to the closing rule. */
+  /** Inclusive untinted range: both rules and at most one adjacent spacer on each side. */
   from: number;
   to: number;
 }
@@ -346,7 +352,10 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
       const drawn = visibleText(body[row]!);
       const right = visibleWidth(drawn.trimEnd());
       if (bare !== block.close && right !== openingRight) continue;
-      codeSpans.push({ from: openingRow, to: row });
+      codeSpans.push({
+        from: fenceSpacer(body[openingRow - 1], block.nested) ? openingRow - 1 : openingRow,
+        to: fenceSpacer(body[row + 1], block.nested) ? row + 1 : row,
+      });
       // Only a rule with nothing in front can take the frame's corner. A quote or a
       // list marker pushes it right, and so does a nested block's tab, so both stay
       // a plain row: a joint in the middle of a frame is not a joint.
