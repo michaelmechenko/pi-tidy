@@ -33,16 +33,18 @@ test("a row that is too wide is still clipped to the width", () => {
   assert.equal(clipToWidth("abcdefghij", 0), "");
 });
 
-test("fenced code gutters touch only their measured space cells", () => {
+test("fenced code side bands extend to both reply edges", () => {
   const fill = "\x1b[48;5;236m";
   const reset = "\x1b[49m";
   const link = "\x1b]8;;https://example.com/fixture\x07";
   const close = "\x1b]8;;\x07";
   const input = `│  \x1b[1m${link}界${close}\x1b[0m text  z`;
   assert.equal(withBaseBackground(input, fill, { left: 1, right: 12 }),
-    `${fill}│${reset}  ${fill}\x1b[1m${link}界${close}\x1b[0m${fill} text${reset}  ${fill}z${reset}`);
+    `│  \x1b[1m${link}${fill}界${close}\x1b[0m${fill} text${reset}  z`);
   assert.equal(withBaseBackground("    ", fill), `${fill}    ${reset}`, "non-code blank rows stay tinted");
   assert.equal(withBaseBackground("界abc", fill, { left: 1, right: 6 }), `${fill}界abc${reset}`, "never cut a glyph at a gutter boundary");
+  assert.equal(withBaseBackground("│ abcdefg │", fill, { left: 2, right: 9 }), `│ ${fill}abcdefg${reset} │`,
+    "a wrapped row without its normal two padding cells still keeps every code cell tinted");
 });
 
 test("fenced code gutters preserve explicit diff fills", () => {
@@ -50,9 +52,9 @@ test("fenced code gutters preserve explicit diff fills", () => {
   const span = "\x1b[48;5;49m";
   const reset = "\x1b[49m";
   const input = `${span}  old  ${reset}`;
-  assert.equal(withBaseBackground(input, fill, { left: 0, right: 7 }), withBaseBackground(input, fill));
+  assert.equal(withBaseBackground(input, fill, { left: 0, right: 7 }), input);
   assert.equal(withBaseBackground(`│  ${span}old${reset} new  │`, fill, { left: 1, right: 12 }),
-    `${fill}│${reset}  ${fill}${span}old${reset}${fill} new${reset}  ${fill}│${reset}`);
+    `│  ${span}old${reset}${fill} new${reset}  │`);
 });
 
 test("a frame takes #rrggbb, which theme.fg itself would throw on", () => {
