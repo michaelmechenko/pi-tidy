@@ -36,6 +36,7 @@ import { createReadPreviewComponent } from "./tools/markdown-latex-preview.ts";
 import { isLatexPath, isMarkdownPath } from "./tools/lang-support.ts";
 import { connectJobs, registerNestedJobs, type EventBusLike } from "./tools/background-jobs.ts";
 import { installGroupBoundaries } from "./tools/tool-group-view.ts";
+import { installFoldNavigation } from "./fold-navigation.ts";
 import { toolBodyInternalsAvailable } from "./tools/tool-frame.ts";
 import { getTheme, type ThemeLike } from "./theme-access.ts";
 
@@ -498,6 +499,7 @@ export default function (pi: ExtensionAPI): void {
   applyBaseConfig(config);
   agentRunning.set(false);
   if (!config.enabled) return;
+  installFoldNavigation(pi);
 
   if (config.collapseTurns !== "off" || config.finalReplyStyle !== "off") {
     connectTurns(pi);

@@ -18,6 +18,7 @@ import {
   spinnerFrame, toggleJobDetails, type JobDetails, type JobState,
 } from "./background-jobs.ts";
 import { agentRunning, optionsRevision, tidyEnabled } from "../live.ts";
+import { foldKey, recordFoldOutput, withFolds, type FoldTarget } from "../fold-targets.ts";
 import {
   hoverBand,
   hoverIsTracked,
@@ -85,6 +86,52 @@ export interface GroupedTool {
   /** pi's per-call renderer state, shared with the call's own renderer. */
   rendererState?: { tidyCommandIndent?: number };
   setExpanded(expanded: boolean): void;
+}
+
+/** A local fold, whether triggered by the mouse or keyboard, is not ctrl+o. */
+let pointerDepth = 0;
+export function asToolPointer<T>(fn: () => T): T {
+  pointerDepth++;
+  try {
+    return fn();
+  } finally {
+    pointerDepth--;
+  }
+}
+
+export function fromToolPointer(): boolean {
+  return pointerDepth > 0;
+}
+
+export const toolFoldKey = (tool: GroupedTool): object => foldKey(tool, "call");
+
+/** The header can move between the first call and a leading thinking carrier. */
+export function groupFoldKey(anchor: object): object | undefined {
+  const first = groupMembers(anchor)[0];
+  return first && foldKey(first, "group");
+}
+
+export function toggleToolBox(tool: GroupedTool, asPointer = asToolPointer): void {
+  asPointer(() => tool.setExpanded(!tool.expanded));
+  tool.ui?.requestRender?.();
+}
+
+function toggleGroupedCall(tool: GroupedTool, asPointer = asToolPointer): void {
+  if (!tool.expanded) openGroup(tool);
+  setHover(null, null);
+  toggleToolBox(tool, asPointer);
+}
+
+function toggleGroup(anchor: object, requestRender: () => void, asPointer = asToolPointer): void {
+  if (!groupIsOpen(anchor)) openGroup(anchor);
+  else {
+    closeGroupJobDetails(anchor);
+    asPointer(() => {
+      for (const member of closeGroup(anchor)) (member as GroupedTool).setExpanded(false);
+    });
+  }
+  setHover(null, null);
+  requestRender();
 }
 
 /**
@@ -164,9 +211,16 @@ export function renderGroupedTool(
   nestedFoldSpans.delete(tool);
 
   const lines: string[] = [];
-  if (headerLine !== undefined) lines.push(headerLine);
+  const targets: FoldTarget[] = [];
+  const groupKey = groupFoldKey(tool);
+  const callKey = plan.line || plan.full ? toolFoldKey(tool) : undefined;
+  if (headerLine !== undefined) {
+    lines.push(headerLine);
+    if (groupKey) targets.push({ key: groupKey, row: 0, toggle: () => toggleGroup(tool, () => tool.ui?.requestRender?.()) });
+  }
   const gutter = groupGutter(theme);
-  if (plan.line || plan.full) {
+  if (callKey) {
+    targets.push({ key: callKey, row: lines.length, parent: groupKey, toggle: () => toggleGroupedCall(tool) });
     const spinner = job ? spinnerFrame(job) : undefined;
     const rowWidth = width - GUTTER_CELLS;
     const [row, below] = formatToolRows(tool, theme, { icons, job, spinner, hovered: hovered === "row", width: rowWidth, align, highlight, rowLines });
@@ -190,10 +244,9 @@ export function renderGroupedTool(
     }
     // A call list folds its script and output to one row each; those rows
     // answer their own clicks (see routeGroupedMouse).
-    nestedFoldSpans.set(
-      tool,
-      toggles.map((toggle) => ({ row: base + toggle.row, section: toggle.section as NestedSection })),
-    );
+    const folds = toggles.map((toggle) => ({ row: base + toggle.row, section: toggle.section as NestedSection }));
+    nestedFoldSpans.set(tool, folds);
+    for (const fold of folds) targets.push(nestedFoldTarget(tool, fold));
   }
   const spans: NestedRowSpan[] = [];
   const open = groupIsOpen(tool);
@@ -227,11 +280,13 @@ export function renderGroupedTool(
       }
     }
     spans.push({ id: nested.id, from, to: lines.length - 1 });
+    targets.push({ key: foldKey(tool, `job:${nested.id}`), row: from, parent: callKey ?? groupKey, toggle: () => toggleJobFold(tool, nested.id) });
     // Open, the job's own log already carries what it reported; folded, its
     // pattern is on the row and the matched lines stay out of the summary.
     if (!details && open) for (const note of jobNoteRows(nested, theme, `${rowPad}  `)) lines.push(clipToWidth(note, width, "…"));
   }
   nestedRowSpans.set(tool, spans);
+  if (targets.length > 0) withFolds(lines, targets);
   if (!live) groupedRows.set(tool, {
     width, icons, highlight, rowLines, line: plan.line, full: plan.full, hovered, align,
     header: headerLine, body, theme, result: tool.result, args: tool.args, revision: optionsRevision(), lines,
@@ -278,6 +333,22 @@ export function nestedFoldAt(rows: readonly NestedFoldSpan[] | undefined, y: unk
   return typeof y === "number" ? rows?.find((span) => span.row === y) : undefined;
 }
 
+function toggleNestedFold(tool: GroupedTool, section: NestedSection): void {
+  toggleNestedSection(tool, section);
+  (tool as { invalidate?(): void }).invalidate?.();
+  tool.ui?.requestRender?.();
+}
+
+export function nestedFoldTarget(tool: GroupedTool, { row, section }: NestedFoldSpan): FoldTarget {
+  return { key: foldKey(tool, section), row, parent: toolFoldKey(tool), toggle: () => toggleNestedFold(tool, section) };
+}
+
+function toggleJobFold(tool: GroupedTool, id: string): void {
+  toggleJobDetails(id);
+  setHover(null, null);
+  tool.ui?.requestRender?.();
+}
+
 /**
  * A packet on a call list's fold row, grouped or framed: a click opens or shuts
  * that section, motion lights the row. Presses and drags stay pi's: the row is
@@ -286,9 +357,7 @@ export function nestedFoldAt(rows: readonly NestedFoldSpan[] | undefined, y: unk
 export function routeNestedFold(tool: GroupedTool, event: any, section: NestedSection): unknown {
   const click = event?.type === "click" && (event.button === "left" || event.button === 0);
   if (click) {
-    toggleNestedSection(tool, section);
-    (tool as { invalidate?(): void }).invalidate?.();
-    tool.ui?.requestRender?.();
+    toggleNestedFold(tool, section);
     return { handled: true };
   }
   if (event?.type === "move" && hoverIsTracked()) {
@@ -536,8 +605,8 @@ export const NOT_GROUPED = Symbol("not grouped");
 
 export interface MouseRouting {
   pinned: boolean;
-  /** Run `fn` as pointer-driven (pi's box toggle must not read as ctrl+o). */
-  asPointer<T>(fn: () => T): T;
+  /** Override the local-fold guard in routing tests. */
+  asPointer?<T>(fn: () => T): T;
   /** Hand the event to the full box, shifted by the gutter and header. */
   boxMouse(event: any, dx: number, dy: number): unknown;
 }
@@ -566,9 +635,7 @@ export function routeGroupedMouse(tool: GroupedTool, event: any, routing: MouseR
       if (setHover(row ? tool : null, row, tool.ui)) tool.ui?.requestRender?.();
     }
     if (click && y === nested.from) {
-      toggleJobDetails(nested.id);
-      setHover(null, null);
-      tool.ui?.requestRender?.();
+      toggleJobFold(tool, nested.id);
       return { handled: true };
     }
     // The log body is selectable text, not the enclosing script's expand switch.
@@ -588,28 +655,14 @@ export function routeGroupedMouse(tool: GroupedTool, event: any, routing: MouseR
   if (plan.header) {
     if (y === 0) {
       if (!click) return undefined;
-      if (plan.header === "closed") openGroup(tool);
-      else {
-        closeGroupJobDetails(tool);
-        for (const member of closeGroup(tool)) routing.asPointer(() => (member as GroupedTool).setExpanded(false));
-      }
-      // 行几何变了，上一帧的高亮不再对应原来那一行
-      setHover(null, null);
-      // 层级是跨组件的状态;pi 每帧都重渲染整个 transcript,请求一帧即可
-      tool.ui?.requestRender?.();
+      toggleGroup(tool, () => tool.ui?.requestRender?.(), routing.asPointer);
       return { handled: true };
     }
     y -= 1;
   }
-  if (plan.line) {
-    if (y < 0 || y > (rowsBelow.get(tool) ?? 0) || !click) return undefined;
-    // A row always means "this call's box" — also the running/failed row
-    // under a folded header, which opens the group on the way.
-    openGroup(tool);
-    setHover(null, null);
-    // 走 setExpanded 而不是直接改字段:pi 的 updateDisplay 才会重建盒子
-    routing.asPointer(() => tool.setExpanded(true));
-    tool.ui?.requestRender?.();
+  if (click && (plan.line || plan.full) && y >= 0 && y <= (rowsBelow.get(tool) ?? 0)) {
+    // The call's row toggles its box; a running row also opens a folded group.
+    toggleGroupedCall(tool, routing.asPointer);
     return { handled: true };
   }
   // dy is one less than the row above the border: the box's own leading blank
@@ -655,6 +708,22 @@ export function closeThinking(component: any): boolean {
   return true;
 }
 
+const thinkingFoldKey = (component: object, index: number): object => foldKey(component, `thinking:${index}`);
+
+function toggleCarrierThinking(component: any): void {
+  const expanded = component[THOUGHT_OPEN] && component.thinkingVisibilityOverrides?.get?.(0) === false;
+  if (expanded) closeThinking(component);
+  else {
+    const overrides = component.thinkingVisibilityOverrides;
+    for (let i = 0; i < Math.max(1, thinkingRuns(component.lastMessage).length); i++) overrides?.set?.(i, false);
+    component[THOUGHT_OPEN] = true;
+    component.updateContent?.(component.lastMessage);
+    component.invalidate?.();
+  }
+  setHover(null, null);
+  lastRenderer()?.requestRender?.();
+}
+
 /**
  * A carrier message inside an open group: one `🧠` row per thinking run. The
  * collapsed row is the whole point — the group header counts the runs, and the
@@ -682,6 +751,8 @@ function renderCarrier(component: any, width: number): BoundaryDraw {
   const thinkingColor = thinkingColorFor();
   installCarrierMouse(component);
   const lines: string[] = [];
+  const targets: FoldTarget[] = [];
+  const groupKey = groupFoldKey(component);
   // Row indices of what this frame draws, in the component's own coordinates.
   // `from` is -1 while no thought row has been drawn: an empty range.
   const clickMap: CarrierClickMap = { header: null, from: -1, to: -1 };
@@ -698,10 +769,11 @@ function renderCarrier(component: any, width: number): BoundaryDraw {
     );
     if (line !== undefined) {
       clickMap.header = lines.length;
+      if (groupKey) targets.push({ key: groupKey, row: lines.length, toggle: () => toggleGroup(component, () => lastRenderer()?.requestRender?.()) });
       lines.push(line);
     }
   }
-  if (!plan.rows) return { lines };
+  if (!plan.rows) return { lines: targets.length > 0 ? withFolds(lines, targets) : lines };
   const gutter = groupGutter(theme);
   const hovered = isRowHovered(component, "row");
   // `thinkingVisibilityOverrides` is pi's own per-run switch: false = shown, and
@@ -730,11 +802,21 @@ function renderCarrier(component: any, width: number): BoundaryDraw {
   const cached = settled ? settledCarriers.get(component) : undefined;
   if (
     cached && cached.runs === runs && cached.width === width && cached.context === context && cached.header === header &&
-    cached.theme === theme && cached.icons === icons && cached.thinkingColor === thinkingColor && cached.name === align.name
+    cached.theme === theme && cached.icons === icons && cached.thinkingColor === thinkingColor && cached.name === align.name && cached.groupKey === groupKey
   ) {
     clickMap.from = firstRow;
     clickMap.to = cached.lines.length - 1;
     return { lines: cached.lines };
+  }
+  // All runs open together under the first label. A later run's label can
+  // disappear on open, so fall back to the label that now represents it.
+  const toggleThinking = () => toggleCarrierThinking(component);
+  const firstKey = thinkingFoldKey(component, 0);
+  for (let index = 0; index < (open ? 1 : runs.length); index++) {
+    targets.push({
+      key: thinkingFoldKey(component, index), row: firstRow + index,
+      parent: index === 0 ? groupKey : firstKey, toggle: toggleThinking,
+    });
   }
   if (open) {
     // Open, the label row takes a tick like an opened call, and the reasoning
@@ -760,7 +842,8 @@ function renderCarrier(component: any, width: number): BoundaryDraw {
   }
   clickMap.from = firstRow;
   clickMap.to = lines.length - 1;
-  if (settled) settledCarriers.set(component, { runs, width, context, header, theme, icons, thinkingColor, name: align.name, lines });
+  if (targets.length > 0) withFolds(lines, targets);
+  if (settled) settledCarriers.set(component, { runs, width, context, header, theme, icons, thinkingColor, name: align.name, groupKey, lines });
   return { lines };
 }
 
@@ -774,6 +857,7 @@ const settledCarriers = new WeakMap<object, {
   icons: boolean;
   thinkingColor: ReturnType<typeof thinkingColorFor>;
   name: number;
+  groupKey: object | undefined;
   lines: string[];
 }>();
 
@@ -850,37 +934,8 @@ function installCarrierMouse(component: any): void {
     if (!theme) return pass(event);
     const row = rowAt(event.y);
     if (!row) return pass(event);
-    // Expanded, the run's box hangs under its row and the whole block is ours:
-    // the frame was drawn by us, so the click that folds it back has to be too.
-    // Only its own rows: the summary line is a second target on the same
-    // component, and an expanded run beside it used to eat the header's click
-    // (the group stayed open and the reasoning folded instead).
-    const expanded = component[THOUGHT_OPEN] && component.thinkingVisibilityOverrides?.get?.(0) === false;
-    if (expanded && row === "row") {
-      closeThinking(component);
-      setHover(null, null);
-      lastRenderer()?.requestRender?.();
-      return { handled: true };
-    }
-    if (row === "header") {
-      // Same toggle the first member's header does: shut folds every box inside.
-      const { header } = carrierPlan(component);
-      if (header === "closed") openGroup(component);
-      else {
-        closeGroupJobDetails(component);
-        for (const member of closeGroup(component)) (member as GroupedTool).setExpanded(false);
-      }
-      setHover(null, null);
-      lastRenderer()?.requestRender?.();
-      return { handled: true };
-    }
-    const overrides = component.thinkingVisibilityOverrides;
-    for (let i = 0; i < Math.max(1, thinkingRuns(component.lastMessage).length); i++) overrides?.set?.(i, false);
-    component[THOUGHT_OPEN] = true;
-    component.updateContent?.(component.lastMessage);
-    component.invalidate?.();
-    setHover(null, null);
-    lastRenderer()?.requestRender?.();
+    if (row === "header") toggleGroup(component, () => lastRenderer()?.requestRender?.());
+    else toggleCarrierThinking(component);
     return { handled: true };
   };
 }
@@ -974,13 +1029,17 @@ const MESSAGE_MOUSE = Symbol.for("pi-toolbox:message-mouse");
 class MessageView extends Container {
   private trimTop = 0;
   private rawHeight = 0;
+  readonly targets: FoldTarget[] = [];
 
   override render(width: number): readonly string[] {
     const lines = super.render(width);
     const trimmed = trimMessageEdges(lines);
     this.trimTop = trimmed.top;
     this.rawHeight = lines.length;
-    return trimmed.lines;
+    const targets = this.targets
+      .map((target) => ({ ...target, row: target.row - trimmed.top }))
+      .filter((target) => target.row >= 0 && target.row < trimmed.lines.length);
+    return targets.length > 0 ? withFolds(trimmed.lines, targets) : trimmed.lines;
   }
 
   override handleMouse(event: TuiMouseEvent) {
@@ -1022,6 +1081,7 @@ function restyleThinking(component: any, lines: readonly string[] | undefined, w
   const view = new MessageView();
   const hiddenMarkers: string[] | undefined = hideThinking ? [] : undefined;
   let cursor = 0;
+  let viewRow = 0;
   let run = 0;
   /** The child before this one was a thinking run drawn as our row or box. */
   let afterThought = false;
@@ -1052,6 +1112,7 @@ function restyleThinking(component: any, lines: readonly string[] | undefined, w
       const region = new MouseRegion(kid, () => undefined);
       region.render = () => rows;
       view.addChild(region);
+      viewRow += rows.length;
       continue;
     }
     const index = run++;
@@ -1073,13 +1134,18 @@ function restyleThinking(component: any, lines: readonly string[] | undefined, w
       else rows[rows.length - 1] += marker;
     }
     afterThought = true;
-    view.addChild(new MouseRegion({ render: () => rows, invalidate() {} }, (event) => {
-      if (event.type !== "click" || event.button !== "left") return undefined;
-      // The title and its entire box are one native click region.
+    const toggle = () => {
       overrides?.set?.(index, overrides?.get?.(index) === false);
       component.updateContent?.(component.lastMessage);
       component.invalidate?.();
       lastRenderer()?.requestRender?.();
+    };
+    view.targets.push({ key: thinkingFoldKey(component, index), row: viewRow, toggle });
+    viewRow += rows.length;
+    view.addChild(new MouseRegion({ render: () => rows, invalidate() {} }, (event) => {
+      if (event.type !== "click" || event.button !== "left") return undefined;
+      // The title and its entire box are one native click region.
+      toggle();
       return { handled: true };
     }));
   }
@@ -1140,7 +1206,7 @@ function wrapBoundaryRender(
   const render = proto?.render;
   if (typeof render !== "function" || render[BOUNDARY_WRAPPER]) return;
   const assistant = proto === AssistantMessageComponent.prototype;
-  const wrapped: RenderFn = function (this: any, ...args: any[]) {
+  const drawBoundary = function (this: any, ...args: any[]) {
     // Reset before even the disabled path: old handlers survive /reload and
     // streaming carrier/boundary transitions, but their old layout must not.
     this[CARRIER_CLICK] = null;
@@ -1172,6 +1238,10 @@ function wrapBoundaryRender(
       return restyleThinking(this, skipThinking ? undefined : render.call(this, room, ...args.slice(1)), room, how === "rethink" || how === "plain", hideThinking || foldedTurn);
     };
     return presentTurn(this, width, draw);
+  };
+  const wrapped: RenderFn = function (this: any, ...args: any[]) {
+    const out = drawBoundary.apply(this, args);
+    return recordFoldOutput(this, out, assistant ? turnFor(this.lastMessage) : undefined);
   };
   wrapped[BOUNDARY_WRAPPER] = true;
   proto!.render = wrapped;

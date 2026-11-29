@@ -14,6 +14,7 @@ import { initTheme, ToolExecutionComponent } from "@earendil-works/pi-coding-age
 import { Container, Text } from "@earendil-works/pi-tui";
 import { patchToolBoxFrames } from "../src/frame.ts";
 import { tidyEnabled } from "../src/live.ts";
+import { foldsOn } from "../src/fold-targets.ts";
 import { enableHoverForTests, resetHover } from "../src/hover.ts";
 
 initTheme("dark");
@@ -141,6 +142,25 @@ test("a fold row opens its own section, in full", () => {
 
   mouse(chat, "click", "▾ script");
   assert.ok(frame(chat).map(strip).join("\n").includes("▸ script · 14 lines"), "and shuts again");
+});
+
+test("keyboard fold targets identify nested sections in the final tool frame", () => {
+  const { component, chat } = codemode();
+  frame(chat);
+  const rows = component.render(W);
+  const targets = foldsOn(rows, component);
+  const [box, script, output] = targets;
+  assert.equal(targets.length, 3);
+  assert.match(strip(rows[box!.row]!), /codemode/);
+  assert.match(strip(rows[script!.row]!), /▸ script/);
+  assert.match(strip(rows[output!.row]!), /▸ output/);
+  assert.equal(script!.parent, box!.key);
+  script!.toggle();
+  const open = frame(chat).map(strip).join("\n");
+  assert.match(open, /const step14/);
+  assert.match(open, /▸ output/);
+  const reopened = component.render(W);
+  assert.equal(foldsOn(reopened, component)[1]?.key, script!.key);
 });
 
 test("a click anywhere else in the box opens both sections, and the next shuts them", () => {

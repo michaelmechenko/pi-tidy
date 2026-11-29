@@ -15,10 +15,12 @@
  * the truncation notice.
  */
 
-import { BashExecutionComponent } from "@earendil-works/pi-coding-agent";
+import { BashExecutionComponent, truncateTail } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { highlightBashCommand } from "../tools/bash-highlight.ts";
-import { drawFrame, sameLines, stripBackgroundFills, trimBlankEdges } from "../draw/frame-draw.ts";
+import { blankEdges, drawFrame, sameLines, stripBackgroundFills, trimBlankEdges } from "../draw/frame-draw.ts";
 import { MESSAGE_ICONS } from "../draw/icons.ts";
+import { foldKey, withFolds } from "../fold-targets.ts";
 import { liveSlot, tidyEnabled } from "../live.ts";
 import { paint } from "../draw/paint.ts";
 import { getTheme, type ThemeLike } from "../theme-access.ts";
@@ -34,12 +36,44 @@ interface BashExecutionInternals {
   command: string;
   /** `"dim"` for `!!`, `"bashMode"` for `!`. */
   colorKey?: string;
-  contentContainer?: { children: Array<{ render(width: number): string[] }> };
+  outputLines?: string[];
+  outputPad?: number;
+  expanded: boolean;
+  setExpanded(expanded: boolean): void;
+  contentContainer?: { children: Array<{ render(width: number): readonly string[] }> };
   render(width: number): string[];
   __tidyBashModeCache?: { width: number; sample: string; raw: string[]; out: string[] };
 }
 
 const bashModeOptions = liveSlot<BashModeOptions | undefined>("bash-mode-options", undefined);
+/** Pi caps bash's collapsed preview at 20 logical and visual rows. */
+const PREVIEW_LINES = 20;
+const foldableOutput = new WeakMap<object, { width: number; foldable: boolean }>();
+
+function bashCanFold(component: BashExecutionInternals, width: number): boolean {
+  const output = component.outputLines;
+  const body = component.contentContainer?.children[1];
+  if (!output?.length || !body || typeof component.setExpanded !== "function") return false;
+  const cached = foldableOutput.get(body);
+  if (cached?.width === width) return cached.foldable;
+  const text = truncateTail(output.join("\n")).content;
+  let foldable = text.split("\n").length > PREVIEW_LINES;
+  if (!foldable && text) {
+    // Measure a private Text, never render the host's transcript children early.
+    const full = new Text(`\n${text}`, component.outputPad ?? 1, 0).render(width);
+    const { start, end } = blankEdges(full);
+    foldable = end > start && start < full.length - PREVIEW_LINES;
+  }
+  foldableOutput.set(body, { width, foldable });
+  return foldable;
+}
+
+function tagBash(component: BashExecutionInternals, rows: string[], width: number): string[] {
+  // Both pi and Tidy put the command after the spacer and top edge.
+  return withFolds(rows, rows.length > 2 && bashCanFold(component, width) ? [{
+    key: foldKey(component, "bash-output"), row: 2, toggle: () => component.setExpanded(!component.expanded),
+  }] : [], component);
+}
 
 /**
  * `theme` with `fg` taking `#rrggbb` too, for `drawFrame`. Forwarded, not
@@ -102,11 +136,15 @@ export function patchBashExecutions(options: BashModeOptions): void {
   proto.render = function (this: BashExecutionInternals, width: number): string[] {
     const live = bashModeOptions.get();
     const theme = getTheme();
-    if (!theme || !live?.enabled || !tidyEnabled.get() || width < 6) return originalRender.call(this, width);
+    if (!tidyEnabled.get()) return withFolds(originalRender.call(this, width), [], this);
     try {
-      return renderBashMode(this, width, theme, live) ?? originalRender.call(this, width);
+      if (theme && live?.enabled && width >= 6) {
+        const rows = renderBashMode(this, width, theme, live);
+        if (rows) return tagBash(this, rows, width - 2);
+      }
+      return tagBash(this, originalRender.call(this, width), width);
     } catch {
-      return originalRender.call(this, width);
+      return withFolds(originalRender.call(this, width), [], this);
     }
   };
 }

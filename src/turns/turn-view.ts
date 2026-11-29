@@ -2,6 +2,7 @@ import { Box, Container, Markdown, MouseRegion, Text, sliceByColumn, visibleWidt
 import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText, withBaseBackground } from "../draw/frame-draw.ts";
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
+import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
 import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type QuoteChip } from "./code-blocks.ts";
 import { paint } from "../draw/paint.ts";
 import { FRAME_PADDING_Y, GAP_PART, GAP_RUN } from "../draw/rhythm.ts";
@@ -214,7 +215,7 @@ const joinedRows = new WeakMap<readonly string[], { above: boolean; below: boole
 export function joinBoxCorners(rows: readonly string[], above: boolean, below: boolean): readonly string[] {
   if (!above && !below) return rows;
   const cached = joinedRows.get(rows);
-  if (cached?.above === above && cached.below === below) return cached.out;
+  if (cached?.above === above && cached.below === below) return withFolds(cached.out, foldsOn(rows));
   const out = [...rows];
   if (above) {
     const top = out.findIndex((row) => visibleText(row).startsWith("╭"));
@@ -228,7 +229,7 @@ export function joinBoxCorners(rows: readonly string[], above: boolean, below: b
     }
   }
   joinedRows.set(rows, { above, below, out });
-  return out;
+  return withFolds(out, foldsOn(rows));
 }
 
 /**
@@ -240,10 +241,10 @@ export function railRows(rows: readonly string[], theme: ThemeLike, pad = ""): s
   // The colour of the summary's marker above it and the reply's border below it.
   const rail = `${paint(theme, turnOptions.get().assistantColor, "│")}${pad}`;
   const cached = railedRows.get(rows);
-  if (cached?.rail === rail) return cached.out;
+  if (cached?.rail === rail) return withFolds(cached.out, foldsOn(rows));
   const out = rows.map((row) => (row.startsWith(ZONE_A) ? `${ZONE_A}${rail}${row.slice(ZONE_A.length)}` : `${rail}${row}`));
   railedRows.set(rows, { rail, out });
-  return out;
+  return withFolds(out, foldsOn(rows));
 }
 
 /** `count` rows of `row` (blank by default), as a child a Container can lay out and hit-test. */
@@ -579,9 +580,22 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // reply is the last step and stands clear the same way; folded, there is no process
   // above it, and it sits right under the summary.
   const stepGap = !closed && key !== turn.firstAssistant && body.length > 0 && (framed ? hasProcess(turn) : saysSomething(component.lastMessage)) ? GAP_PART : 0;
+  const padding = framed && frame ? FRAME_PADDING_Y : 0;
+  const bodyTop = runGap + (header ? 1 : 0) + stepGap + (framed ? 1 : 0) + padding;
+  const cache = component[CACHE];
+  const cachedToggle: (() => void) | undefined = cache?.turn === turn ? cache.toggle : undefined;
+  const toggle = header ? cachedToggle ?? (() => { turn.open = folded(turn); }) : undefined;
+  const targets: FoldTarget[] = toggle ? [{ key: turn, row: runGap, toggle }] : [];
+  // The body may have been re-painted or placed inside a Container and Box. Its
+  // original render says which rows fold; carry them to their final positions.
+  for (const target of foldsOn(drawn)) {
+    targets.push({ ...target, row: bodyTop + target.row, parent: target.parent ?? (railed ? turn : undefined) });
+  }
   // A chip needs the layout and the handler below it; a message without one keeps the
   // fast path, since most rows in a transcript carry neither.
-  if (!header && !framed && !spans.length && !runGap && !stepGap) return body;
+  if (!header && !framed && !spans.length && !runGap && !stepGap) {
+    return body === drawn ? body : withFolds(body, targets);
+  }
   const hovered = header && isRowHovered(component, "turn-header");
   const line = header ? (hovered ? hoverBand(summaryLine(turn, theme, width, true), width, theme) : summaryLine(turn, theme, width)) : "";
   const color = options.assistantColor;
@@ -604,12 +618,11 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // change the model label or the Markdown. Pi closes theme.bg with SGR 49.
   const fill = framed && options.finalReplyBackground === "customMessageBg"
     ? theme.bg?.("customMessageBg", " ").split(" ", 1)[0] : undefined;
-  const cache = component[CACHE];
   const revision = optionsRevision();
   if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
     component[LAYOUT] = cache.layout;
     installMouse(component);
-    return cache.out;
+    return withFolds(cache.out, targets);
   }
   // A click on the chip copies the block it labels; every other click keeps going
   // to pi's own selection, because the chip is chrome the block's text never had.
@@ -638,9 +651,9 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   };
   const view = new Container();
   if (runGap) view.addChild(blankRows(runGap));
-  if (header) view.addChild(new MouseRegion(new Text(line, 0, 0), (event) => {
+  if (toggle) view.addChild(new MouseRegion(new Text(line, 0, 0), (event) => {
     if (event.type !== "click" || event.button !== "left") return undefined;
-    turn.open = folded(turn);
+    toggle();
     return { handled: true, render: true };
   }));
   // On the run's line the gap carries the line, as every row of the process does.
@@ -669,11 +682,9 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   // to come back through that padding before it is compared with a chip's. A rail's rule
   // moved its chip one cell more (`leadRule`).
   const chipShift = framed ? 1 + (frame ? 0 : RAIL_CHIP_SHIFT) : 0;
-  const padding = framed && frame ? FRAME_PADDING_Y : 0;
-  const bodyTop = runGap + (header ? 1 : 0) + stepGap + (framed ? 1 : 0) + padding;
   const layout = { view, header, headerRow: runGap, spans, bodyTop, chipShift };
   component[LAYOUT] = layout;
-  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, railOpen, runGap, stepGap, body, out, layout };
+  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, railOpen, runGap, stepGap, body, out, layout, toggle };
   installMouse(component);
-  return out;
+  return withFolds(out, targets);
 }
