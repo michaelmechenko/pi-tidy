@@ -33,37 +33,13 @@ test("a row that is too wide is still clipped to the width", () => {
   assert.equal(clipToWidth("abcdefghij", 0), "");
 });
 
-test("fenced code side bands extend to both reply edges", () => {
-  const fill = "\x1b[48;5;236m";
-  const reset = "\x1b[49m";
-  const link = "\x1b]8;;https://example.com/fixture\x07";
-  const close = "\x1b]8;;\x07";
-  const input = `│  \x1b[1m${link}界${close}\x1b[0m text  z`;
-  assert.equal(withBaseBackground(input, fill, { left: 1, right: 12 }),
-    `│  \x1b[1m${link}${fill}界${close}\x1b[0m${fill} text${reset}  z`);
-  assert.equal(withBaseBackground("    ", fill), `${fill}    ${reset}`, "non-code blank rows stay tinted");
-  assert.equal(withBaseBackground("界abc", fill, { left: 1, right: 6 }), `${fill}界abc${reset}`, "never cut a glyph at a gutter boundary");
-  assert.equal(withBaseBackground("│ abcdefg │", fill, { left: 2, right: 9 }), `│ ${fill}abcdefg${reset} │`,
-    "a wrapped row without its normal two padding cells still keeps every code cell tinted");
-});
-
-test("nested code mirrors the left gutter without removing tint behind wide code", () => {
-  const fill = "\x1b[43m";
-  const reset = "\x1b[49m";
-  const gutters = { left: 2, right: 13, symmetric: true };
-  assert.equal(withBaseBackground("    short     ", fill, gutters), `    ${fill}short ${reset}    `);
-  assert.equal(withBaseBackground("    abcde界   ", fill, gutters), `    ${fill}abcde界${reset}   `,
-    "a long line can use the padding without losing its background or splitting a wide glyph");
-});
-
-test("fenced code gutters preserve explicit diff fills", () => {
-  const fill = "\x1b[43m";
-  const span = "\x1b[48;5;49m";
-  const reset = "\x1b[49m";
-  const input = `${span}  old  ${reset}`;
-  assert.equal(withBaseBackground(input, fill, { left: 0, right: 7 }), input);
-  assert.equal(withBaseBackground(`│  ${span}old${reset} new  │`, fill, { left: 1, right: 12 }),
-    `│  ${span}old${reset}${fill} new${reset}  │`);
+test("base tint returns after explicit backgrounds without changing other styles", () => {
+  const fill = "\x1b[48;5;236m", mark = "\x1b[48;2;49;0;49m", reset = "\x1b[49m";
+  const link = "\x1b]8;;https://example.com/fixture\x07", close = "\x1b]8;;\x07";
+  const styled = "\x1b[1m" + link + "界" + close;
+  const row = " " + mark + styled + reset + " text\x1b[0m tail ";
+  assert.equal(withBaseBackground(row, fill),
+    fill + " " + mark + styled + reset + fill + " text\x1b[0m" + fill + " tail " + reset);
 });
 
 test("a frame takes #rrggbb, which theme.fg itself would throw on", () => {

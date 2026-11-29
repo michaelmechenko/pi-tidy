@@ -49,56 +49,11 @@ function backgroundOperation(escape: string): boolean | undefined {
   return explicit;
 }
 
-export interface CodeGutters {
-  /** Fenced block's bounds in terminal cells, with an exclusive right edge. */
-  left: number;
-  right: number;
-  /** Nested blocks mirror their leading indent on the right. */
-  symmetric?: boolean;
-}
-
-/** Tint the reply row, or just the fenced code interior when bounds are supplied. */
-export function withBaseBackground(line: string, fill: string, gutters?: CodeGutters): string {
-  const reset = "\x1b[49m";
-  let explicit = false;
-  const paintPart = (part: string, tint: boolean) => part.replace(ESCAPE_RE, (escape) => {
-    const op = backgroundOperation(escape);
-    explicit = op ?? explicit;
-    return op === false && tint ? escape + fill : escape;
-  });
-  const full = () => fill + paintPart(line, true) + reset;
-  if (!gutters || gutters.left < 0 || gutters.right - gutters.left <= 4) return full();
-
-  const { plain, map } = visibleCharMap(line);
-  const indexAt = (column: number) => {
-    const prefix = sliceByColumn(plain, 0, column);
-    return visibleWidth(prefix) === column ? prefix.length : undefined;
-  };
-  const left = indexAt(gutters.left), right = indexAt(gutters.right);
-  if (left === undefined || right === undefined) return full();
-  // Include the code padding in each transparent side band, but never cut
-  // a visible glyph, including on a wrapped row without its usual padding.
-  const leadingPad = plain.slice(left, left + 2) === "  " ? 2 : 0;
-  const first = left + leadingPad;
-  let end = right - (plain.slice(right - 2, right) === "  " ? 2 : 0);
-  if (gutters.symmetric) {
-    // Lists and quotes only indent on the left. Mirror that inset on the
-    // right, removing padding rather than tint behind visible code.
-    const mirrored = visibleWidth(plain) - gutters.left - leadingPad;
-    if (mirrored > gutters.left + leadingPad) {
-      const contentEnd = plain.slice(0, end).trimEnd();
-      const boundary = indexAt(Math.max(mirrored, visibleWidth(contentEnd)));
-      if (boundary !== undefined) end = Math.min(end, boundary);
-    }
-  }
-  const from = map[first], last = map[end - 1];
-  if (first >= end || from === undefined || last === undefined) return full();
-  const before = paintPart(line.slice(0, from), false);
-  const open = explicit ? "" : fill;
-  const body = paintPart(line.slice(from, last + 1), true);
-  const close = explicit ? "" : reset;
-  const after = paintPart(line.slice(last + 1), false);
-  return before + open + body + close + after + (explicit ? reset : "");
+/** Apply the reply tint without overriding explicit backgrounds. */
+export function withBaseBackground(line: string, fill: string): string {
+  return fill + line.replace(ESCAPE_RE, (escape) =>
+    backgroundOperation(escape) === false ? escape + fill : escape
+  ) + "\x1b[49m";
 }
 
 const TIME_TOKENS = /YYYY|MM?|DD?|HH?|mm|ss/g;
