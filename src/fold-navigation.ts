@@ -211,7 +211,7 @@ function attach(host: InteractiveHost, subscribe: (listener: (data: string) => {
     }
     const line = lines[header.row];
     if (line === undefined) return lines;
-    const foreground = getTheme()?.fg("accent", " ").split(" ", 1)[0] ?? "";
+    const foreground = getTheme()?.fg("warning", " ").split(" ", 1)[0] ?? "";
     if (painted?.base === lines && painted.row === header.row && painted.foreground === foreground) return painted.lines;
     const marked = [...lines];
     marked[header.row] = highlightFold(line, foreground);

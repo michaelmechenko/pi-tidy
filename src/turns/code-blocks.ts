@@ -10,7 +10,7 @@
  */
 
 import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
-import { visibleText } from "../draw/frame-draw.ts";
+import { visibleText, type CodeGutters } from "../draw/frame-draw.ts";
 import { paint } from "../draw/paint.ts";
 import { renderSplitDiff } from "../tools/split-diff.ts";
 import { highlightLines } from "../tools/lang-support.ts";
@@ -317,16 +317,20 @@ function isOpening(bare: string, block: CodeBlock): boolean {
   return bare.startsWith(label) && /^─*$/.test(bare.slice(label.length).trim());
 }
 
-/**
- * The rows of a body that are a block's rules, with the chip's columns on the opening
- * one. A rule is recognised by its shape, not by the cells it was drawn with: a block
- * inside a quote or a list is drawn narrower, and a wrapped body is more rows than its
- * token, so the number of `─` in a rule says nothing about which rule it is.
- */
-export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]): { rules: number[]; spans: ChipSpan[]; opens: Map<number, number> } {
+export interface CodeBodySpan extends CodeGutters {
+  /** Body rows only: opening and closing rules are excluded. */
+  from: number;
+  to: number;
+}
+
+/** Locate the matched fence rules, copy chips and code-body rows in the rendered reply. */
+export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]): { rules: number[]; spans: ChipSpan[]; opens: Map<number, number>; codeBodies: CodeBodySpan[] } {
   const rules: number[] = [];
   const spans: ChipSpan[] = [];
   const opens = new Map<number, number>();
+  const codeBodies: CodeBodySpan[] = [];
+  let openingRow = -1;
+  let openingRight = 0;
   let next = 0;
   /** The block at `next` has not had its opening rule yet. */
   let pending = true;
@@ -337,6 +341,13 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
     // for one once its own block's opening row has been seen.
     if (!pending) {
       if (!/^─+$/.test(bare)) continue;
+      // Nesting can narrow the native rule. Accept its actual rendered edge
+      // too, but not a short literal run of dashes inside the fenced code.
+      const drawn = visibleText(body[row]!);
+      const right = visibleWidth(drawn.trimEnd());
+      if (bare !== block.close && right !== openingRight) continue;
+      const left = right - visibleWidth(bare);
+      if (row > openingRow + 1) codeBodies.push({ from: openingRow + 1, to: row, left, right });
       // Only a rule with nothing in front can take the frame's corner. A quote or a
       // list marker pushes it right, and so does a nested block's tab, so both stay
       // a plain row: a joint in the middle of a frame is not a joint.
@@ -348,15 +359,17 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
     if (!isOpening(bare, block)) continue;
     if (!prefixed && !block.nested) rules.push(row);
     opens.set(row, next);
+    openingRow = row;
+    const drawn = visibleText(body[row]!);
+    openingRight = visibleWidth(drawn.trimEnd());
     // A row too narrow for its label drew a plain rule: there is no chip to hit.
     if (block.chip && block.open.includes(block.chip)) {
-      const drawn = visibleText(body[row]!);
       const x = visibleWidth(drawn.slice(0, drawn.lastIndexOf(block.chip)));
       spans.push({ row, index: next, x, end: x + visibleWidth(block.chip) });
     }
     pending = false;
   }
-  return { rules, spans, opens };
+  return { rules, spans, opens, codeBodies };
 }
 
 
