@@ -37,7 +37,8 @@ import { fileIcon, PATH_ARG_TOOLS, toolKindIcon } from "../draw/icons.ts";
 import { closeJobDetails, jobsForTool, setJobOptions } from "./background-jobs.ts";
 import { DEFAULT_BASH_RESULT_LINES } from "../config.ts";
 import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
-import { expandTurnForTool, hideTurnTool, railTurnTool } from "../turns/turn-state.ts";
+import { foldKey, foldsOn, recordFoldOutput, withFolds, type FoldTarget } from "../fold-targets.ts";
+import { expandTurnForTool, hideTurnTool, railTurnTool, turnStore } from "../turns/turn-state.ts";
 import { joinBoxCorners, railRows, TURN_RAIL_BOX_CELLS, TURN_RAIL_CELLS } from "../turns/turn-view.ts";
 import { renderSplitDiff } from "./split-diff.ts";
 import { PI_DIFF_CONTEXT, trimDiffContext } from "./diff-context.ts";
@@ -47,9 +48,13 @@ import { groupIsOpen, pinnedJoints, noteSetExpanded, planFor, setGroupOpenDefaul
 import { claimNotices, noticeRows, toggleNotice } from "../turns/delegate-notices.ts";
 import { formatToolLine, groupGutter, setToolColors } from "./tool-lines.ts";
 import {
+  asToolPointer,
+  fromToolPointer,
+  groupFoldKey,
   installGroupBoundaries,
   hangColumn,
   nestedFoldAt,
+  nestedFoldTarget,
   NOT_GROUPED,
   renderGroupedTool,
   routeNestedFold,
@@ -57,6 +62,8 @@ import {
   setGroupingActive,
   setIconsEnabled,
   setThinkingColor,
+  toggleToolBox,
+  toolFoldKey,
   type NestedFoldSpan,
   type GroupedTool,
 } from "./tool-group-view.ts";
@@ -113,6 +120,7 @@ interface ToolBoxInternals extends GroupedTool {
     unframed: boolean;
     /** The framed call list's fold row wearing the hover band ("" for none). */
     hovered: string;
+    nestedToggles: readonly NestedToggle[] | undefined;
     raw: string[];
     out: string[];
     geometry: FrameGeometry;
@@ -134,7 +142,7 @@ interface ToolBoxInternals extends GroupedTool {
    * The sub-agent notices hung under this call last frame (delegate-notices.ts):
    * the row they start at in this component's output, and each one's rows.
    */
-  __notices?: { from: number; height: number; spans: Array<{ from: number; to: number; key: string }> };
+  __notices?: { from: number; height: number; spans: Array<{ from: number; to: number; toggle: () => void }> };
   /** The split diff last built for this box, and what it was built from. */
   __splitCache?: {
     /** Two panes, or the unified diff at a cut context. */
@@ -293,9 +301,13 @@ function measurePathChip(box: ToolBoxInternals, rows: readonly string[]): void {
 }
 
 /** One frame of a box: its chip measured, and painted for the pointer or a copy. */
-function finishBox(box: ToolBoxInternals, rows: string[], theme: ThemeLike): string[] {
+function finishBox(box: ToolBoxInternals, rows: string[], theme: ThemeLike, source = rows): string[] {
   measurePathChip(box, rows);
-  return withCopyChip(box, rows, theme);
+  const out = withCopyChip(box, rows, theme);
+  // Rails, joints and the chip repaint change columns only, not row indices.
+  if (out === source || foldsOn(out).length > 0) return out;
+  const targets = foldsOn(source);
+  return targets.length > 0 ? withFolds(out, targets) : out;
 }
 
 /** A call-list box drawn in a frame of its own: grouping off, or its tool in `alwaysShowTools`. */
@@ -398,18 +410,6 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
   installGroupBoundaries();
   installHoverTracking();
 
-  // >0 while pi's own mouse handling runs: its box click reaches setExpanded
-  // from in here, ctrl+o's expand/collapse-all from anywhere else.
-  let pointerDepth = 0;
-  const asPointer = <T>(fn: () => T): T => {
-    pointerDepth++;
-    try {
-      return fn();
-    } finally {
-      pointerDepth--;
-    }
-  };
-
   /**
    * A click on a file box's path chip copies the path, and the pointer over it gets the
    * hand instead of the box's expand switch. The chip's row and columns were measured on
@@ -451,25 +451,25 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
     // A framed call list is tidy's own rows, not the tool's layout: its fold
     // rows open their section, and every other cell is the box's expand switch.
     const folds = this.__nestedFolds;
+    const click = event?.type === "click" && (event.button === "left" || event.button === 0);
+    const geometry = this.__frameGeometry;
     if (folds) {
       const fold = nestedFoldAt(folds, event?.y - dy);
       if (fold) return routeNestedFold(this, event, fold.section);
-      const click = event?.type === "click" && (event.button === "left" || event.button === 0);
       if (!click) return undefined;
-      asPointer(() => this.setExpanded(!this.expanded));
+      toggleToolBox(this);
       return { handled: true };
     }
-    const geometry = this.__frameGeometry;
     const target = mouseTarget(this);
     if (!geometry || typeof target?.handleMouse !== "function") {
-      return asPointer(() => originalHandleMouse?.call(this, event));
+      return asToolPointer(() => originalHandleMouse?.call(this, event));
     }
     const y = event.y - dy - geometry.top;
     if (y >= 0 && y < geometry.height) {
       // Column 0 of the source sits right of the left border — unless the frame
       // was dropped, in which case the body starts where the row does.
       const x = event.x - dx - (geometry.bordered === false ? 0 : 1);
-      const handled = asPointer(() =>
+      const handled = asToolPointer(() =>
         target.handleMouse!({ ...event, x, y, width: geometry.width, height: geometry.height }),
       );
       if (handled !== undefined) return handled;
@@ -480,9 +480,8 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
     // streamed frame leaves them at two or three rows), and an unframed body is
     // shifted by the gutter. Every cell of the box is the expand switch, so a
     // click that found no owner toggles it here instead of doing nothing.
-    const click = event?.type === "click" && (event.button === "left" || event.button === 0);
     if (!click) return undefined;
-    asPointer(() => this.setExpanded(!this.expanded));
+    toggleToolBox(this);
     return { handled: true };
   }
 
@@ -496,7 +495,7 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
       if (event.type !== "click" || (event.button !== "left" && event.button !== 0)) return undefined;
       const y = event.y - hung.from;
       const span = hung.spans.find((each) => y >= each.from && y <= each.to);
-      if (span) toggleNotice(span.key);
+      span?.toggle();
       return { handled: true, render: true };
     }
     // Before the rail is discounted and before a group gets its say: the chip is the one
@@ -511,7 +510,6 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
     if (grouping()) {
       const routed = routeGroupedMouse(this, event, {
         pinned: toolOptions.get().alwaysShow.has(this.toolName),
-        asPointer,
         boxMouse: (shifted, dx, dy) => boxMouse.call(this, shifted, dx, dy),
       });
       if (routed !== NOT_GROUPED) return routed;
@@ -521,14 +519,15 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
 
   // ctrl+o 与 pi 自己的展开都走 setExpanded:先改层级,再让 pi 记自己的状态
   anyProto.setExpanded = function (this: ToolBoxInternals, expanded: boolean) {
-    if (tidyEnabled.get() && pointerDepth === 0 && (this.__tidyTurnRendered || expanded)) {
+    const local = fromToolPointer();
+    if (tidyEnabled.get() && !local && (this.__tidyTurnRendered || expanded)) {
       expandTurnForTool(this.toolCallId, expanded);
     }
     if (grouping()) {
-      if (!expanded && pointerDepth === 0 && !toolOptions.get().alwaysShow.has(this.toolName)) {
+      if (!expanded && !local && !toolOptions.get().alwaysShow.has(this.toolName)) {
         closeJobDetails(jobsForTool(this).map((job) => job.id));
       }
-      noteSetExpanded(this, expanded, pointerDepth > 0);
+      noteSetExpanded(this, expanded, local);
     }
     // A framed call list draws its rows whatever pi's flag says, so what
     // expanding opens there is the program and the output: ctrl+o shows
@@ -828,26 +827,23 @@ function composeFramedCallList(
     const collapse = run !== undefined && unframed;
     const listed = run !== undefined && !unframed ? composeFramedCallList(this, run, w, theme, icons) : undefined;
     const railCells = collapse ? 2 : 0;
-    const nestedRows: NestedToggle[] = [];
     let raw: string[];
+    let nestedToggles: readonly NestedToggle[] | undefined;
     let listFills: ReadonlySet<number> | undefined;
     if (collapse) {
       const composed = composedNested(this, run, theme, { icons, width: sourceWidth - railCells, hovered: nestedFoldHover(this) });
       const rail = `${theme.fg("borderMuted", "│")} `;
       raw = composed.lines.map((line) => rail + line);
-      nestedRows.push(...composed.toggles);
+      nestedToggles = composed.toggles;
       listFills = new Set(composed.fills);
     } else if (listed) {
       raw = listed.lines;
+      nestedToggles = listed.toggles;
       listFills = listed.fills;
     } else {
       raw = split ? split.raw : source.render(sourceWidth);
     }
-    this.__nestedToggles = nestedRows;
     this.__callListFills = listFills;
-    // The framed list's fold rows, as rows of this box's output: the top border
-    // is row 0 and the body starts under it, so every row is one deeper.
-    this.__nestedFolds = listed?.toggles.map((toggle) => ({ row: toggle.row + 1, section: toggle.section }));
     // An open fold row reads the same hovered or not; only the band tells.
     const hovered = listed ? (nestedFoldHover(this) ?? "") : "";
 
@@ -876,6 +872,7 @@ function composeFramedCallList(
       cache.revision === revision &&
       cache.unframed === unframed &&
       cache.hovered === hovered &&
+      cache.nestedToggles === nestedToggles &&
       sameLines(cache.raw, raw)
     ) {
       this.__frameGeometry = cache.geometry;
@@ -943,13 +940,22 @@ function composeFramedCallList(
       titleShift = lead;
     }
     const title = pathTitle || (listed?.title.trim() ?? "");
+    // A call list has no duplicate call row to drop, only edge trimming.
+    const border = listed ? 1 : 0;
+    const folds = nestedToggles?.flatMap(({ row, section }) => {
+      const index = row - edges.start;
+      return index >= 0 && index < content.length ? [{ row: index + border, section }] : [];
+    });
+    this.__nestedToggles = collapse ? folds : undefined;
+    this.__nestedFolds = listed ? folds : undefined;
     // The fold row under the pointer wears the hover band, inside the frame.
     let banded: ReadonlySet<number> | undefined;
-    const bandRow = hovered ? listed?.toggles.find((toggle) => toggle.section === hovered)?.row : undefined;
-    if (bandRow !== undefined && bandRow < content.length) {
+    const bandRow = hovered ? this.__nestedFolds?.find((fold) => fold.section === hovered)?.row : undefined;
+    if (bandRow !== undefined) {
+      const index = bandRow - 1;
       content = content.slice();
-      content[bandRow] = hoverBand(content[bandRow]!, w - 2, theme);
-      banded = new Set([bandRow]);
+      content[index] = hoverBand(content[index]!, w - 2, theme);
+      banded = new Set([index]);
     }
     const drawn: string[] = [];
     this.__pathChip = undefined;
@@ -1011,11 +1017,16 @@ function composeFramedCallList(
     }
 
     if (out.length === 0) return [];
-    if (cacheable) this.__frameCache = { width: w, color, expanded: this.expanded, revision, unframed, hovered, raw, out, geometry };
+    if (!unframed && content.length > 0) {
+      const targets: FoldTarget[] = [{ key: toolFoldKey(this), row: 0, toggle: () => toggleToolBox(this) }];
+      for (const fold of this.__nestedFolds ?? []) targets.push(nestedFoldTarget(this, fold));
+      withFolds(out, targets);
+    }
+    if (cacheable) this.__frameCache = { width: w, color, expanded: this.expanded, revision, unframed, hovered, nestedToggles, raw, out, geometry };
     return out;
   }
 
-  proto.render = function (this: ToolBoxInternals, width: number): string[] {
+  function renderTool(this: ToolBoxInternals, width: number): string[] {
     const theme = getTheme();
     if (!theme || !tidyEnabled.get()) {
       this.__frameGeometry = undefined;
@@ -1037,8 +1048,20 @@ function composeFramedCallList(
         if (notices.length === 0) return rows;
         const drawn = noticeRows(notices, theme, { width: w, pad, icons: toolOptions.get().icons, onlyFailures });
         if (drawn.rows.length === 0) return rows;
-        this.__notices = { from: rows.length, height: drawn.rows.length, spans: drawn.spans };
-        return [...rows, ...(rail === undefined ? drawn.rows : railRows(drawn.rows, theme, rail))];
+        const existing = foldsOn(rows);
+        const callKey = toolFoldKey(this);
+        const parent = existing.some(({ key }) => key === callKey) ? callKey : groupFoldKey(this);
+        const targets = [...existing];
+        const spans = drawn.spans.map(({ from, to, key }) => {
+          const toggle = () => {
+            toggleNotice(key);
+            this.ui?.requestRender?.();
+          };
+          targets.push({ key: foldKey(this, `notice:${key}`), row: rows.length + from, parent, toggle });
+          return { from, to, toggle };
+        });
+        this.__notices = { from: rows.length, height: drawn.rows.length, spans };
+        return withFolds([...rows, ...(rail === undefined ? drawn.rows : railRows(drawn.rows, theme, rail))], targets);
       };
       if (hideTurnTool(this.toolCallId)) {
         // A folded turn forgets which of its calls were open, the way folding a group
@@ -1046,7 +1069,7 @@ function composeFramedCallList(
         // plain rows it started with. Nothing of the box is on screen while its turn is
         // folded, so this is the frame that has to do it. The reset is made as a pointer
         // would, so it leaves the group's level and the turn's own fold alone.
-        if (this.expanded) asPointer(() => this.setExpanded(false));
+        if (this.expanded) asToolPointer(() => this.setExpanded(false));
         // Carriers still register while the turn is folded. Its tools must
         // register too, especially the pinned boundaries that split groups.
         if (grouping()) planFor(this, toolOptions.get().alwaysShow.has(this.toolName));
@@ -1066,7 +1089,7 @@ function composeFramedCallList(
         );
         if (grouped) {
           this.__railCells = TURN_RAIL_CELLS;
-          const rows = finishBox(this, railed ? railRows(grouped, theme) : grouped, theme);
+          const rows = finishBox(this, railed ? railRows(grouped, theme) : grouped, theme, grouped);
           // Under the call's row, on its arguments' column like everything else
           // hung under a row. A folded group shows no rows to line up with: its
           // failures sit just inside the gutter, under the summary line.
@@ -1081,12 +1104,20 @@ function composeFramedCallList(
       // On the rail a box's corner sits in its neighbouring groups' rail column. With
       // grouping off nothing has registered, so there is nothing to meet.
       const { above, below } = pinnedJoints(this);
-      const rows = finishBox(this, railRows(joinBoxCorners(box, above, below), theme, " "), theme);
+      const rows = finishBox(this, railRows(joinBoxCorners(box, above, below), theme, " "), theme, box);
       return withNotices(rows, Math.max(4, width - TURN_RAIL_BOX_CELLS), "  ", false, " ");
     } catch {
+      this.__frameCache = undefined;
       this.__frameGeometry = undefined;
+      this.__nestedFolds = undefined;
+      this.__notices = undefined;
       measurePathChip(this, []);
       return originalRender.call(this, width);
     }
+  }
+  proto.render = function (this: ToolBoxInternals, width: number): string[] {
+    const out = renderTool.call(this, width);
+    const turn = this.toolCallId && turnStore.get().byTool.get(this.toolCallId) || undefined;
+    return recordFoldOutput(this, out, turn);
   };
 }

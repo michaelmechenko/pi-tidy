@@ -22,6 +22,8 @@
 
 import { InteractiveMode, SkillInvocationMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { Spacer } from "@earendil-works/pi-tui";
+import { blankEdges, visibleText } from "../draw/frame-draw.ts";
+import { foldKey, foldsOn, withFolds } from "../fold-targets.ts";
 import { tidyEnabled } from "../live.ts";
 import { USER_MESSAGE_TIME } from "./user-message.ts";
 
@@ -52,6 +54,16 @@ function promptText(skill: SkillInternals): string {
   const { name, content, userMessage } = skill.skillBlock;
   const typed = userMessage ? `\n\n${userMessage}` : "";
   return skill.expanded ? `/skill:${name} ▾${typed}\n\n---\n\n${content}` : `/skill:${name} ▸${typed}`;
+}
+
+function toggleSkill(skill: SkillInternals): void {
+  skill.setExpanded(!skill.expanded);
+}
+
+function tagSkill(skill: SkillInternals, rows: readonly string[], row: number): readonly string[] {
+  if (row >= rows.length) return rows;
+  const key = foldKey(skill, "skill");
+  return withFolds(rows, [{ key, row, toggle: () => toggleSkill(skill) }, ...foldsOn(rows).filter((fold) => fold.key !== key)], skill);
 }
 
 function promptView(skill: SkillInternals): UserMessageComponent {
@@ -119,12 +131,15 @@ export function installSkillPrompts(): void {
       // pi's two components, in pi's order: the typed text was only ever moved.
       const rows = originalRender.call(this, width);
       const typed = this[TYPED];
-      return typed ? [...rows, "", ...typed.render(width)] : rows;
+      return withFolds(typed ? [...rows, "", ...typed.render(width)] : rows, [], this);
     }
     try {
-      return promptView(this).render(width);
+      const rows = promptView(this).render(width);
+      const command = rows.findIndex((row) => visibleText(row).includes("/skill:"));
+      return tagSkill(this, rows, command >= 0 ? command : blankEdges(rows).start);
     } catch {
-      return originalRender.call(this, width);
+      const rows = originalRender.call(this, width);
+      return tagSkill(this, rows, blankEdges(rows).start);
     }
   };
 
@@ -133,7 +148,7 @@ export function installSkillPrompts(): void {
   proto.handleMouse = function (this: SkillInternals, event: any) {
     if (!tidyEnabled.get()) return originalMouse?.call(this, event);
     if (event?.type !== "click" || (event.button !== "left" && event.button !== 0)) return undefined;
-    this.setExpanded(!this.expanded);
+    toggleSkill(this);
     return { handled: true, render: true };
   };
 }

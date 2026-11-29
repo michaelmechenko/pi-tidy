@@ -34,6 +34,7 @@ import {
   visibleText,
 } from "../draw/frame-draw.ts";
 import { MESSAGE_ICONS, TOOL_ICONS } from "../draw/icons.ts";
+import { foldKey, foldsOn, recordFoldOutput, withFolds } from "../fold-targets.ts";
 import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
 import { noticeBodyText, noticeLabel, noticeText, type NoticeLabel } from "./extension-notice.ts";
 import { takeClaim } from "../turns/delegate-notices.ts";
@@ -46,7 +47,9 @@ import { installUserMessageTimes, USER_MESSAGE_TIME } from "./user-message.ts";
 
 interface MessageBoxInternals {
   children: Array<{ render(width: number): string[] }>;
+  message?: object;
   expanded: boolean;
+  setExpanded(expanded: boolean): void;
   render(width: number): string[];
   __msgFrameCache?: { width: number; sample: string; revision: number; lines: string[]; out: string[] };
 }
@@ -69,8 +72,7 @@ const messageOptions = liveSlot<MessageBoxOptions | undefined>("message-box-opti
  * background fill and padding, so the frame is the only chrome; on any
  * mismatch the original Box render runs.
  *
- * `enabled: false` turns installed patches into pass-throughs and installs
- * nothing new.
+ * `enabled: false` leaves pi's drawing alone; its summaries still fold.
  */
 export function patchMessageBoxes(
   borderColors: { compaction: string; branch: string },
@@ -78,7 +80,6 @@ export function patchMessageBoxes(
   enabled = true,
 ): void {
   messageOptions.set({ enabled, borderColors, icons });
-  if (!enabled) return;
   for (const [cls, kind] of [
     [CompactionSummaryMessageComponent, "compaction"],
     [BranchSummaryMessageComponent, "branch"],
@@ -90,10 +91,18 @@ export function patchMessageBoxes(
     const originalRender = proto.render;
     const icon = MESSAGE_ICONS[kind];
 
-    proto.render = function (this: MessageBoxInternals, width: number): string[] {
+    function renderSummary(this: MessageBoxInternals, width: number): string[] {
       const options = messageOptions.get();
       const theme = getTheme();
-      if (!theme || !options?.enabled || !tidyEnabled.get()) return originalRender.call(this, width);
+      if (!tidyEnabled.get()) return originalRender.call(this, width);
+      const tag = (out: string[], row: number) => row < out.length ? withFolds(out, [{
+        key: foldKey(this.message ?? this, kind), row, toggle: () => this.setExpanded(!this.expanded),
+      }]) : out;
+      const native = () => {
+        const rows = originalRender.call(this, width);
+        return tag(rows, blankEdges(rows).start);
+      };
+      if (!theme || !options?.enabled) return native();
       try {
         const { icons } = options;
         const borderColor = options.borderColors[kind];
@@ -136,11 +145,14 @@ export function patchMessageBoxes(
         // (issue #29).
         const out = drawFrame(padded, w, theme, borderColor);
         if (label) out[0] = labeledTopBorder(w, theme, borderColor, clipToWidth(label, Math.max(1, w - 6)));
-        this.__msgFrameCache = { width: w, sample, revision, lines: content, out };
+        this.__msgFrameCache = { width: w, sample, revision, lines: content, out: tag(out, label ? 0 : 1) };
         return out;
       } catch {
-        return originalRender.call(this, width);
+        return native();
       }
+    }
+    proto.render = function (this: MessageBoxInternals, width: number): string[] {
+      return recordFoldOutput(this, renderSummary.call(this, width));
     };
   }
 }
@@ -158,6 +170,8 @@ const OSC133_ZONE_FINAL = "\x1b]133;C\x07";
 
 interface ContainerBoxInternals {
   children: Array<{ render(width: number): string[] }>;
+  message?: Parameters<typeof noticeLabel>[0];
+  _expanded?: boolean;
   /** CustomMessageComponent's default box; absent on UserMessageComponent. */
   box?: { render(width: number): string[] };
   /** Set when an extension renderer supplies its own styled component. */
@@ -168,7 +182,7 @@ interface ContainerBoxInternals {
   /** Map pointer coordinates back to pi's original user Markdown layout. */
   __userFrame?: { x: number; bodyWidth: number; width: number; height: number; trimTop: number; rows: number };
   /** A notice Tidy drew itself: the rows a click on it may land on. */
-  __noticeFrame?: { rows: number };
+  __noticeFrame?: { rows: number; toggle: () => void };
   __msgFrameCache?: { width: number; sample: string; revision: number; labelMinute: number; labelTime: number | undefined; lines: string[]; out: string[] };
 }
 
@@ -263,15 +277,14 @@ const noticeOpen = new WeakMap<object, boolean>();
 /** Markdown costs more than the frame around it, so its rows are kept per message. */
 const noticeBodies = new WeakMap<object, { key: string; lines: readonly string[] }>();
 
-/** The notice's own text as rows: one row while closed, everything once open. */
-function noticeBody(message: object & { content?: unknown }, width: number, open: boolean, theme: ThemeLike, label: NoticeLabel): readonly string[] {
+/** The notice's own text as rows, before choosing the preview or the full body. */
+function noticeBody(message: object & { content?: unknown }, width: number, theme: ThemeLike, label: NoticeLabel): readonly string[] {
   const text = noticeBodyText(message, label).trim();
   if (!text) return [];
-  const key = `${width}:${open}:${label.name ?? ""}:${label.status ?? ""}`;
+  const key = `${width}:${label.name ?? ""}:${label.status ?? ""}`;
   const cached = noticeBodies.get(message);
   if (cached?.key === key) return cached.lines;
-  const rows = new Markdown(text, 0, 0, getMarkdownTheme(), { color: (line: string) => theme.fg("customMessageText", line) }).render(width);
-  const lines = open ? rows : rows.slice(0, NOTICE_LINES);
+  const lines = new Markdown(text, 0, 0, getMarkdownTheme(), { color: (line: string) => theme.fg("customMessageText", line) }).render(width);
   noticeBodies.set(message, { key, lines });
   return lines;
 }
@@ -284,7 +297,7 @@ function noticeBody(message: object & { content?: unknown }, width: number, open
  * put on a row that is already a header.
  */
 function frameNotice(
-  component: ContainerBoxInternals & { message?: { customType?: unknown; content?: unknown } },
+  component: ContainerBoxInternals,
   notice: NoticeLabel,
   width: number,
   live: ResolvedContainerOptions,
@@ -295,8 +308,10 @@ function frameNotice(
   const w = Math.max(4, width);
   const contentWidth = Math.max(1, icons ? w - 4 : w - 2);
   const message = component.message ?? {};
-  const open = noticeOpen.get(message) ?? (component as unknown as { _expanded?: boolean })._expanded === true;
-  const body = noticeBody(message, contentWidth, open, theme, notice);
+  const isOpen = () => noticeOpen.get(message) ?? component._expanded === true;
+  const toggle = () => { noticeOpen.set(message, !isOpen()); };
+  const rows = noticeBody(message, contentWidth, theme, notice);
+  const body = isOpen() ? rows : rows.slice(0, NOTICE_LINES);
   const label = [
     icons ? theme.fg(tone, TOOL_ICONS.subagent!) : "",
     notice.name ?? "",
@@ -309,8 +324,8 @@ function frameNotice(
   // The glyph fills the cell the width table gives it, so the label is one cell
   // wider than measured whenever it leads with one.
   out[0] = labeledTopBorder(w, theme, tone, clipped, "left", 1, visibleWidth(clipped) + (icons ? 1 : 0));
-  component.__noticeFrame = { rows: out.length };
-  return out;
+  component.__noticeFrame = { rows: out.length, toggle };
+  return rows.length > NOTICE_LINES ? withFolds(out, [{ key: foldKey(message, "notice"), row: 0, toggle }]) : out;
 }
 
 function customKindIcon(component: ContainerBoxInternals, icons: boolean): string {
@@ -366,7 +381,10 @@ function frameCustom(
   const out = drawFrame(content.map((line) => ` ${line}`), w, theme, borderColor);
   const glyph = customKindIcon(component, icons);
   if (glyph) out[0] = labeledTopBorder(w, theme, borderColor, theme.fg(borderColor, glyph));
-  return out;
+  return withFolds(out, foldsOn(raw)
+    .filter((target) => target.row >= start && target.row < end)
+    .map((target) => ({ ...target, row: target.row - start + 1 })));
+
 }
 
 export function patchContainerBoxes(
@@ -388,6 +406,7 @@ export function patchContainerBoxes(
     const isUserMessage = kind === "user";
 
     proto.render = function (this: ContainerBoxInternals, width: number): string[] {
+      this.__noticeFrame = undefined;
       const live = containerOptions.get();
       const theme = getTheme();
       if (!theme || !framing(live, isUserMessage) || !tidyEnabled.get()) {
@@ -398,12 +417,11 @@ export function patchContainerBoxes(
         // the border, the text the model read as the body. Its own component is
         // not drawn — the first row of it is that label, and its
         // `(ctrl+o to expand)` was chrome on a row that is already a header.
-        const message = (this as unknown as { message?: Parameters<typeof noticeLabel>[0] & { content?: unknown } }).message;
+        const message = this.message;
         // A sub-agent notice the call that launched it already drew this frame
         // (delegate-notices.ts): drawn there, it is not drawn twice.
         if (takeClaim(message)) {
           this.__customFrame = undefined;
-          this.__noticeFrame = undefined;
           return [];
         }
         const notice = noticeLabel(message);
@@ -530,8 +548,7 @@ export function patchContainerBoxes(
       if (notice) {
         if (event?.y < 0 || event.y >= notice.rows) return undefined;
         if (event.type !== "click" || (event.button !== "left" && event.button !== 0)) return undefined;
-        const message = (this as unknown as { message?: object }).message;
-        if (message) noticeOpen.set(message, !(noticeOpen.get(message) ?? (this as unknown as { _expanded?: boolean })._expanded === true));
+        notice.toggle();
         return { handled: true, render: true };
       }
       const user = this.__userFrame;

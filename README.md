@@ -37,6 +37,19 @@ every box is drawn one way: rails by default, rounded frames if you prefer.
 - **Click to fold** — clicks land on pi's own expand toggle, for every tool including `renderShell: "self"` ones; only left clicks are taken, so selecting text still works
 - **Scroll-safe caching** — an unchanged box costs one string comparison per frame
 
+## Keyboard fold navigation
+
+In Pi's fullscreen transcript, **Ctrl+Shift+K** selects the previous fold and **Ctrl+Shift+J** selects the next. The selected header is highlighted. **Ctrl+Shift+Enter** toggles only that fold, without sending the editor draft. With no selection, K starts at the bottommost visible fold and J at the topmost; navigation continues above or below the viewport, across older turns, without wrapping. Open a parent to reach its children. **Ctrl+O** still expands or collapses all tools.
+
+The viewport scrolls just enough to reveal the selected header. Opening a tall result keeps its header in view; use the normal scroll keys to read the rest. Ctrl+End resumes following new output. Escape clears the selection without replacing Pi's normal Escape behavior. The shortcuts don't take over focused menus, search, or completion. An existing Pi or extension binding takes precedence. These shortcuts require Pi 1.6 or later with a compatible fullscreen layout and a terminal that reports the exact modifiers.
+
+Ghostty on Linux binds two of these chords itself. To pass them to Pi, add the following to Ghostty's config (this gives up those Ghostty shortcuts). Under tmux, enable extended keys and use CSI-u forwarding (`set -g extended-keys on`, `set -g extended-keys-format csi-u`).
+
+```ini
+keybind = ctrl+shift+j=unbind
+keybind = ctrl+shift+enter=unbind
+```
+
 ## Turn folding
 
 On by default since 0.8.0. Run `/tidy settings` in pi to change it from the keyboard, or merge
