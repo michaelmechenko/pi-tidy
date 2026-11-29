@@ -680,7 +680,9 @@ function splitEditBody(
   ) {
     return cache.value;
   }
-  const body = panes ? renderSplitDiff({ diff, width: innerWidth, theme, filePath, maxLines }) : unifiedDiff(diff, innerWidth, filePath);
+  const body = panes
+    ? renderSplitDiff({ diff, width: innerWidth, theme, filePath, maxLines, overflow: tool.expanded ? "wrap" : "compact" })
+    : unifiedDiff(diff, innerWidth, filePath);
   const offset = call.length;
   const value = body
     ? { raw: [...call, ...body.lines], bgRows: new Set(body.bgRows.map((row) => row + offset)) }

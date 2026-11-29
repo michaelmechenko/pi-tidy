@@ -154,6 +154,32 @@ test("an unchanged line wider than a pane is cut, not broken out", () => {
   assert.ok(row.includes("│"), `an unchanged row has no change to lose: ${row}`);
 });
 
+test("compact cells mark only overflow and keep wide graphemes, tint and emphasis inside each pane", () => {
+  // At 100 columns a one-digit gutter leaves 44 content cells per side.
+  const fit = 'const n = "' + "a".repeat(31) + '";';
+  const over = fit.replace("n =", "nn =");
+  const wide = "界".repeat(21) + "🙂z"; // the next two-cell grapheme cannot fit before the ellipsis
+  const diff = [`-1 ${fit}`, `-2 ${wide}`, `+1 ${over}`, ` 3 ${wide}`, `+3 ${over}`].join("\n");
+  const out = renderSplitDiff({ diff, width: WIDTH, theme: t, filePath: "sample.ts", overflow: "compact" });
+  assert.ok(out);
+  assert.deepEqual(out.bgRows, [1, 2, 4]);
+  const cells = out.lines.slice(1).map((line) => {
+    assert.equal(visibleWidth(line), WIDTH);
+    const [left, right] = plain(line).split(" │ ");
+    assert.equal(visibleWidth(left!), 48, "the divider stays in its column");
+    return [left!.trim(), right!.trim()];
+  });
+  assert.deepEqual(cells, [
+    [`▌1 ${fit}`, `▌1 ${over.slice(0, 43)}…`],
+    [`▌2 ${"界".repeat(21)}…`, ""],
+    [`3 ${wide.slice(0, -1)}`, `2 ${wide.slice(0, -1)}`], // unchanged context still clips silently
+    ["", `▌3 ${over.slice(0, 43)}…`],
+  ]);
+  const added = out.lines[1]!.split(" │ ")[1]!;
+  assert.ok(new Set(added.match(/\x1b\[48;2;[\d;]+m/g)).size >= 2, "both row and word tint survive");
+  assert.match(added, /\x1b\[38;[^m]+mconst/, "syntax foreground survives truncation");
+});
+
 test("the bar sits against the number, and the numbers are left-aligned", () => {
   const out = sample();
   assert.ok(out);
@@ -170,41 +196,82 @@ const ui = { requestRender: () => {} };
 patchToolBoxFrames({ icons: false, splitDiff: true, splitDiffMinWidth: 72 });
 
 /** pi computes the preview asynchronously (it reads the file); give it a beat. */
-async function editBox(path: string, width: number): Promise<readonly string[]> {
+async function editBox(path: string, width: number, before = BEFORE, after = AFTER) {
   const file = join(dir, path);
-  writeFileSync(file, BEFORE);
+  writeFileSync(file, before);
   const component = new ToolExecutionComponent(
     "edit",
     `call-${path}`,
-    { path: file, edits: [{ oldText: 'export const label = "before";', newText: 'export const label = "après café";' }] },
+    { path: file, edits: [{ oldText: before, newText: after }] },
     {},
     editDef as any,
     ui as any,
     cwd,
   );
   component.setArgsComplete();
-  const lines = () => {
-    return component.render(width);
-  };
-  lines();
+  component.render(width);
   for (let attempt = 0; attempt < 40; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 25));
-    const out = lines();
-    if (out.some((line) => plain(line).includes("↳ diff"))) return out;
+    const out = component.render(width);
+    if (out.some((line) => /↳ diff|\+1 /.test(plain(line)))) return component;
   }
-  return lines();
+  assert.fail(`edit preview never appeared for ${path}`);
 }
 
 test("pi's edit box renders the split diff at a wide width", async () => {
-  const lines = await editBox("wide.ts", 100);
+  const lines = (await editBox("wide.ts", 100)).render(100);
   const text = lines.map(plain).join("\n");
   assert.match(text, /après café/);
   // The tinted rows survive the frame's background stripping.
   assert.ok(lines.some((line) => /\x1b\[48;2;/.test(line)), "row fill kept by the frame");
 });
 
+test("a collapsed edit keeps a long pair beside its short neighbors", async () => {
+  const body = (value: string) => `start(${value});\nconst ${value} = "${"x".repeat(80)}-${value}-tail";\nend(${value});`;
+  const component = await editBox("overflow.ts", WIDTH, body("old"), body("new"));
+  const render = (width = WIDTH) => {
+    const rows = component.render(width);
+    for (const row of rows) assert.equal(visibleWidth(row), width);
+    return rows.map(plain);
+  };
+  const compact = render();
+  assert.match(compact.join("\n"), /↳ diff \+3 -3/);
+  assert.match(compact.join("\n"), /const old .*….*│.*const new .*…/);
+  const pairs = compact.filter((line) => line.includes("▌"));
+  assert.equal(pairs.length, 3);
+  for (const line of pairs) assert.equal(line.indexOf("│", 1), 49);
+
+  component.setExpanded(true);
+  const expanded = render().join("\n");
+  for (const side of ["old", "new"]) assert.ok(expanded.includes(`${"x".repeat(80)}-${side}-tail`));
+  assert.doesNotMatch(expanded, /…/);
+  component.setExpanded(false);
+  assert.deepEqual(render(), compact);
+
+  const checkUnified = (width: number) => {
+    const unified = render(width).join("\n");
+    assert.doesNotMatch(unified, /↳ diff|▌/);
+    assert.match(unified, /-2 const old/);
+    assert.match(unified, /\+2 const new/);
+  };
+  checkUnified(73); // two frame columns leave less than splitDiffMinWidth
+  assert.match(render(74).join("\n"), /const old .*….*│.*const new .*…/);
+  assert.deepEqual(render(), compact);
+  try {
+    patchToolBoxFrames({ diffLines: 2 });
+    const clipped = render().join("\n");
+    assert.match(clipped, /const old .*….*│.*const new .*…/);
+    assert.match(clipped, /… \(1 more line, 3 total,/);
+    assert.doesNotMatch(clipped, /end\(old\)/);
+    patchToolBoxFrames({ splitDiff: false });
+    checkUnified(WIDTH);
+  } finally {
+    patchToolBoxFrames({ splitDiff: true });
+  }
+});
+
 test("pi's edit box keeps pi's unified diff when the box is narrow", async () => {
-  const lines = await editBox("narrow.ts", 60);
+  const lines = (await editBox("narrow.ts", 60)).render(60);
   const text = lines.map(plain).join("\n");
   assert.ok(!text.includes("│ new"), text);
   assert.match(text, /après café|\+1 /, text);
@@ -260,35 +327,14 @@ test("no budget draws every row — that is what ctrl+o does", () => {
 test("a collapsed edit box is clipped to diffLines; ctrl+o draws all of it", async () => {
   const before = Array.from({ length: 40 }, (_, i) => `const k${i} = ${i};`).join("\n");
   const after = before.replaceAll("const k", "let  k");
-  const file = join(dir, "big.ts");
-  writeFileSync(file, before);
-  const component = new ToolExecutionComponent(
-    "edit",
-    "call-big",
-    { path: file, edits: [{ oldText: before, newText: after }] },
-    {},
-    editDef as any,
-    ui as any,
-    cwd,
-  );
-  component.setArgsComplete();
-  const settle = async () => {
-    let out = component.render(100);
-    for (let attempt = 0; attempt < 40; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      out = component.render(100);
-      if (plain(out.join("\n")).includes("old")) return out;
-    }
-    return out;
-  };
-
-  const clipped = (await settle()).map(plain);
+  const component = await editBox("big.ts", WIDTH, before, after);
+  const clipped = component.render(WIDTH).map(plain);
   const clippedText = clipped.join("\n");
   assert.match(clippedText, /more lines, \d+ total,/, clippedText);
   assert.ok(clipped.length < 40, `collapsed box stays small (${clipped.length} rows)`);
 
   component.setExpanded(true);
-  const full = (await settle()).map(plain);
+  const full = component.render(WIDTH).map(plain);
   assert.doesNotMatch(full.join("\n"), /more lines, \d+ total,/);
   assert.ok(full.length > clipped.length, "expanded draws the rest");
   assert.match(full.join("\n"), /let  k39/, "the change at the bottom is there");

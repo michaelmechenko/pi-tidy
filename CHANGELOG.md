@@ -11,6 +11,10 @@ What changed in each released version of pi-tidy (published as
 - `userMessageAlign: "center"` centers your frame or rail and its label. The text inside stays left-aligned. The default is still `"left"`.
 - `finalReplyBackground: "customMessageBg"` uses your theme's custom-message background inside a settled final reply's frame or rail. Streaming text and tool rows stay as they were. Set it to `"off"` (the default) to keep the reply transparent. Both options are in `/tidy settings`.
 
+### Fixed
+
+- Collapsed edit previews keep long changes side by side instead of stacking them. Each pane marks clipped text with `…`; expanding the edit still shows both lines in full.
+
 ## [0.12.0] - 2026-11-28
 
 ### Added
