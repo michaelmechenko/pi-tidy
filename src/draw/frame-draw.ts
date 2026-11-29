@@ -55,38 +55,37 @@ export interface CodeGutters {
   right: number;
 }
 
-/** Tint a reply row, except for the two padding cells at each fenced code edge. */
+/** Tint the reply row, or just the fenced code interior when bounds are supplied. */
 export function withBaseBackground(line: string, fill: string, gutters?: CodeGutters): string {
   const reset = "\x1b[49m";
-  let tint = true;
   let explicit = false;
-  const paintPart = (part: string) => part.replace(ESCAPE_RE, (escape) => {
+  const paintPart = (part: string, tint: boolean) => part.replace(ESCAPE_RE, (escape) => {
     const op = backgroundOperation(escape);
     explicit = op ?? explicit;
     return op === false && tint ? escape + fill : escape;
   });
-  if (!gutters || gutters.right - gutters.left <= 4) return fill + paintPart(line) + reset;
+  const full = () => fill + paintPart(line, true) + reset;
+  if (!gutters || gutters.left < 0 || gutters.right - gutters.left <= 4) return full();
 
   const { plain, map } = visibleCharMap(line);
-  let out = fill;
-  let cursor = 0;
-  for (const column of [gutters.left, gutters.right - 2]) {
-    if (column < 0) continue;
+  const indexAt = (column: number) => {
     const prefix = sliceByColumn(plain, 0, column);
-    const index = prefix.length;
-    // If a code line wraps or a replacement renderer uses these cells for
-    // content, leave them alone. Never split an ANSI sequence or wide glyph.
-    if (visibleWidth(prefix) !== column || plain.slice(index, index + 2) !== "  ") continue;
-    const from = map[index]!, end = map[index + 1]! + 1;
-    out += paintPart(line.slice(cursor, from));
-    tint = false;
-    if (!explicit) out += reset;
-    out += paintPart(line.slice(from, end));
-    tint = true;
-    if (!explicit) out += fill;
-    cursor = end;
-  }
-  return out + paintPart(line.slice(cursor)) + reset;
+    return visibleWidth(prefix) === column ? prefix.length : undefined;
+  };
+  const left = indexAt(gutters.left), right = indexAt(gutters.right);
+  if (left === undefined || right === undefined) return full();
+  // Include the code padding in each transparent side band, but never cut
+  // a visible glyph, including on a wrapped row without its usual padding.
+  const first = left + (plain.slice(left, left + 2) === "  " ? 2 : 0);
+  const end = right - (plain.slice(right - 2, right) === "  " ? 2 : 0);
+  const from = map[first], last = map[end - 1];
+  if (first >= end || from === undefined || last === undefined) return full();
+  const before = paintPart(line.slice(0, from), false);
+  const open = explicit ? "" : fill;
+  const body = paintPart(line.slice(from, last + 1), true);
+  const close = explicit ? "" : reset;
+  const after = paintPart(line.slice(last + 1), false);
+  return before + open + body + close + after + (explicit ? reset : "");
 }
 
 const TIME_TOKENS = /YYYY|MM?|DD?|HH?|mm|ss/g;

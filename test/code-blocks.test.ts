@@ -207,14 +207,14 @@ function tintColumns(row: string, fill: string): number[] {
   return columns;
 }
 
-test("only the two edge cells inside fenced code rows lose the reply tint", () => {
+test("only fenced code rows clear their gutters out to both reply edges", () => {
   const text = "Short **prose** with `inline code`.\n\n```ini\n    indented_fixture = 1\n\nshort = 2\n```\n\nAnother paragraph.";
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
   for (const replyStyle of ["frame", "rail"] as const) for (const width of [40, 79]) for (const outputPad of [1, 3]) {
     const { rows, plain } = fixture(text, { replyStyle, width, outputPad, finalReplyBackground: "customMessageBg" });
     const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
     const left = 1 + outputPad, right = width - 1 - outputPad;
-    const codeColumns = fullBody.filter((col) => col < left || (col >= left + 2 && col < right - 2) || col >= right);
+    const codeColumns = fullBody.filter((col) => col >= left + 2 && col < right - 2);
     const first = plain.findIndex((line) => line.includes("Short prose"));
     const code = plain.findIndex((line) => line.includes("indented_fixture"));
     const after = plain.findIndex((line) => line.includes("Another paragraph."));
@@ -231,7 +231,7 @@ test("only the two edge cells inside fenced code rows lose the reply tint", () =
   }
 });
 
-test("a list's fenced block gutters start at the block, not the reply margin", () => {
+test("a nested block's gutters also clear the list indent out to the reply edges", () => {
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
   const width = 79;
   const text = "1. List prose.\n\n   ```ini\n   nested = 1\n   ```\n\nUnnested prose.";
@@ -241,7 +241,7 @@ test("a list's fenced block gutters start at the block, not the reply margin", (
   const left = rule.indexOf("─"), right = rule.lastIndexOf("─") + 1;
   assert.ok(code >= 0 && left > 2 && right > left + 4, plain.join("\n"));
   const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
-  const expected = fullBody.filter((col) => col < left || (col >= left + 2 && col < right - 2) || col >= right);
+  const expected = fullBody.filter((col) => col >= left + 2 && col < right - 2);
   assert.deepEqual(tintColumns(rows[code]!, fill), expected);
   for (const marker of ["List prose.", "Unnested prose."]) {
     const row = plain.findIndex((line) => line.includes(marker));
@@ -257,11 +257,11 @@ test("a literal line of rule characters does not end the fenced code gutters", (
   for (const codeBlocks of [true, false]) {
     const { rows, plain } = fixture(text, { ...config, codeBlocks });
     const body = Array.from({ length: width - 2 }, (_, i) => i + 1);
-    const gutterCells = [2, 3, width - 4, width - 3];
+    const codeInterior = body.filter((col) => col >= 4 && col < width - 4);
     const literal = plain.findIndex((line) => /^ {4}─{6} *$/.test(line));
     assert.ok(literal >= 0 && plain[literal + 1]!.includes("second fixture row"), plain.join("\n"));
     for (const row of [literal, literal + 1]) {
-      assert.deepEqual(tintColumns(rows[row]!, fill), codeBlocks ? body.filter((col) => !gutterCells.includes(col)) : body);
+      assert.deepEqual(tintColumns(rows[row]!, fill), codeBlocks ? codeInterior : body);
     }
   }
 });
