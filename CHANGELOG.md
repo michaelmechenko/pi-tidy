@@ -16,6 +16,7 @@ What changed in each released version of pi-tidy (published as
 
 ### Fixed
 
+- Intercom messages keep their own full-width frame, without a second border or `...` down the right side. Other extension messages no longer lose their last columns with icons off.
 - Top-level and nested fenced code blocks stay transparent from their opening rule to their closing rule. The blank row immediately above or below a fence is transparent too. Other paragraph gaps keep the reply tint; intentional diff highlights are unchanged.
 - Selected folds keep their enclosing rails and indentation unchanged. The underline and selection color start at the disclosure glyph or, for tool calls like edit and write, the header’s rule or title.
 - Keyboard-selected fold text is underlined in the theme’s yellow `warning` color instead of reversing the whole row. Navigating to a turn fold reveals up to four rows above it to retain the user prompt.
