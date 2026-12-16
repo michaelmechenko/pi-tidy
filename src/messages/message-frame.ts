@@ -363,9 +363,8 @@ function frameCustom(
   const { icons } = live;
   const borderColor = live.borderColors.custom;
   const w = Math.max(4, width);
-  // Border, then the one-cell inset every body row gets (and two more when the
-  // icon is drawn into the border, which no row of the body has to make room for).
-  const contentWidth = Math.max(1, icons ? w - 4 : w - 2);
+  // Two sides and two insets. The icon sits on the border, not in the body.
+  const contentWidth = Math.max(1, w - 4);
   const raw = custom.render(contentWidth);
   let start = 0;
   let end = raw.length;
@@ -438,7 +437,15 @@ export function patchContainerBoxes(
         // them. Its fills go and its blank edges are trimmed, and its kind goes in
         // the top border instead of the `[type]` row pi's own box would draw.
         const custom = this.customComponent;
-        if (custom && typeof custom.render === "function") return frameCustom(this, custom, width, live, theme);
+        if (custom && typeof custom.render === "function") {
+          // Intercom already draws a complete frame. Keep Pi's native layout
+          // and mouse routing; a second frame would crowd its preview.
+          if (message?.customType === "intercom_message") {
+            this.__customFrame = undefined;
+            return originalRender.call(this, width);
+          }
+          return frameCustom(this, custom, width, live, theme);
+        }
         const box = this.box ?? this.children[0];
         if (!box) return originalRender.call(this, width);
 

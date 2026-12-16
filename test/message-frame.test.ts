@@ -243,6 +243,52 @@ test("a custom message from another extension keeps its renderer and gets the fr
   assert.equal(seen[0].y, 0, "the row maps back through the top border");
 });
 
+test("Intercom owns its full-width frame, click handling and global expansion", () => {
+  withAnsiTheme(() => {
+    for (const icons of [false, true]) {
+      patchContainerBoxes(COLORS, { icons });
+      const component = new CustomMessageComponent(
+        { customType: "intercom_message", content: "fallback" } as any,
+        (_message, { expanded }) => ({
+          invalidate() {},
+          render(width: number) {
+            return ["╭ From: peer ".padEnd(width - 1, "─") + "╮",
+              (expanded ? "│full" : "│preview").padEnd(width - 1) + "│", "╰" + "─".repeat(width - 2) + "╯"];
+          },
+          handleMouse(event) {
+            assert.deepEqual([event.x, event.y, event.width], [39, 1, 40]);
+            return { handled: true, render: true };
+          },
+        }),
+      );
+      const draw = () => component.render(40).map(plainRow).filter(line => line.trim());
+      const rows = draw();
+      assert.equal(rows.length, 3, rows.join("\n"));
+      assert.match(rows[0]!, /^╭ From: peer ─+╮$/);
+      assert.match(rows[1]!, /^│preview +│$/);
+      assert.match(rows[2]!, /^╰─+╯$/);
+      assert.ok(rows.every(row => visibleWidth(row) === 40));
+      const click = { type: "click", button: "left", x: 39, y: 2, width: 40, height: 4 };
+      assert.ok((component as any).handleMouse(click)?.handled);
+      component.setExpanded(true);
+      assert.match(draw()[1]!, /^│full +│$/);
+      component.setExpanded(false);
+      assert.deepEqual(draw(), rows);
+    }
+    const fallback = new CustomMessageComponent({ customType: "intercom_message", content: "no renderer" } as any);
+    assert.ok(fallback.render(40).some(row => row.includes("no renderer")));
+  });
+});
+
+test("a custom renderer can use every allocated cell without clipping when icons are off", () => {
+  withAnsiTheme(() => {
+    patchContainerBoxes(COLORS, { icons: false });
+    const component = new CustomMessageComponent({ customType: "notice", content: "fallback" } as any,
+      () => ({ render: width => ["x".repeat(width - 1) + "!"], invalidate() {} }));
+    assert.equal(plainRow(component.render(30)[1]!), `│ ${"x".repeat(25)}! │`);
+  });
+});
+
 test("an extension message that is not a subagent notice takes the custom glyph", () => {
   patchContainerBoxes(COLORS, { icons: true, includeUser: true });
   const body = { render: () => ["\u2588 anything"], invalidate() {} };
