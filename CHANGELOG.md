@@ -8,6 +8,8 @@ What changed in each released version of pi-tidy (published as
 
 ### Added
 
+- Set `userMessageLabel: "user"` to show `user` and the send time in your message's top edge, even with icons off. The default is still an empty label.
+- Markdown horizontal rules inside user and assistant messages now use hyphens instead of solid lines, so they stand apart from message and code borders.
 - In fullscreen, **Ctrl+Shift+K/J** selects the previous/next fold, including in older turns; **Ctrl+Shift+Enter** opens or closes only that fold without sending your draft. Pi scrolls the selected header into view. **Ctrl+O** still controls all tools.
 - `userMessageAlign: "center"` centers your frame or rail and its label. The text inside stays left-aligned. The default is still `"left"`.
 - `finalReplyBackground: "customMessageBg"` uses your theme's custom-message background inside a settled final reply's frame or rail. Streaming text and tool rows stay as they were. Set it to `"off"` (the default) to keep the reply transparent. Both options are in `/tidy settings`.

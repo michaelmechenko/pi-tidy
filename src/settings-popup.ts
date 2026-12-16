@@ -147,7 +147,7 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   surfaceSpec("userMessageStyle", "Your message edge style (follows style when unset, or off for pi's default)"),
   booleanSpec("userMessageFill", "Extend user message edges across the full width instead of hugging text"),
   enumSpec("userMessageAlign", ["left", "center", "right"], "Horizontal alignment of framed or railed user messages"),
-  booleanSpec("userMessageTime", "Show message timestamp next to the user icon"),
+  booleanSpec("userMessageTime", "Show message timestamp next to the user label or icon"),
   enumSpec("messageHeaderStyle", ["inline", "split"], "Message top edge label layout: inline or split with a rule before time"),
   booleanSpec("replyMetrics", "Show mean TTFT and output tok/s next to the time in the final reply's top edge"),
   booleanSpec("icons", "Show Nerd Font icons on boxes, rows, message labels, and copy chips"),

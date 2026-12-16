@@ -18,6 +18,7 @@ import {
   spinnerFrame, toggleJobDetails, type JobDetails, type JobState,
 } from "./background-jobs.ts";
 import { agentRunning, optionsRevision, tidyEnabled } from "../live.ts";
+import { styleMessageRules } from "../messages/markdown-rules.ts";
 import { foldKey, recordFoldOutput, withFolds, type FoldTarget } from "../fold-targets.ts";
 import {
   hoverBand,
@@ -1206,11 +1207,13 @@ function wrapBoundaryRender(
   const render = proto?.render;
   if (typeof render !== "function" || render[BOUNDARY_WRAPPER]) return;
   const assistant = proto === AssistantMessageComponent.prototype;
+  const user = proto === UserMessageComponent.prototype;
   const drawBoundary = function (this: any, ...args: any[]) {
     // Reset before even the disabled path: old handlers survive /reload and
     // streaming carrier/boundary transitions, but their old layout must not.
     this[CARRIER_CLICK] = null;
     this[MESSAGE_VIEW] = undefined;
+    if (assistant || user) styleMessageRules(assistant ? this.contentContainer?.children : this.children, tidyEnabled.get());
     const width = typeof args[0] === "number" ? args[0] : 80;
     // Rows drawn here are final, so they must leave room for the rail. One cell too
     // wide and pi cuts the row, closing colours included: a hover band then bleeds on.

@@ -21,7 +21,7 @@ every box is drawn one way: rails by default, rounded frames if you prefer.
 - **`/skill` is your prompt** — `/skill:grill-me fix the parser` is drawn as the user message it is, in your user message style, with what you typed after it; a click (or ctrl+o) opens the skill's own text inside it
 - **Every message box** — compaction, branch and extension custom messages get the same frame, each kind its own border color. A message an extension renders itself keeps its rows and loses its fill; pi-subagents' notices are drawn from the message, so the border says `worker needs attention` or `wiki-verifier failed` in that run's own color, one line of the text underneath, a click for the rest
 - **One row per failure** — pi prints its own errors (a failed request, an extension that threw) once per retry attempt, provider body and all; tidy keeps the first row, frames it, and counts the rest as `×N`. Warnings and notes are left alone
-- **User messages that fit** — as wide as the text, with the user icon and time in the top edge; a one-word prompt gets a small box (or a short pair of rules, as a rail). Or pi's own look
+- **User messages that fit** — as wide as the text, with an optional text label, icon and time in the top edge; a one-word prompt gets a small box (or a short pair of rules, as a rail). Or pi's own look
 - **Your own `!` commands** — framed in the user color with the `!` you typed, so a `!` run never passes for the agent's bash box
 - **Thinking, folded in** — a step that only thinks leaves a `thinking` row inside its group (a brain, the word, one line of what the model thought, sliding over the newest words while it streams); the summary counts the runs (`🧠 5 thoughts`), and a click opens that step's thinking full length, in a framed box with `󰧑 thinking` in its border. pi's `hideThinkingBlock` is ignored on purpose: the row is the same either way, and the click is the one way to read it
 - **Background jobs** — a call that starts a pi-processes job shows the job's live state on its row (`◐ process ticker  running 12s · READY matched`, then `✓ … exited 0 · 20s`); its `[process]` notifications are folded into that row, the matched log line they carried waits on a row of its own under it (open the group to read it), and a click opens the command, working directory and last 20 output lines without expanding the call
@@ -264,9 +264,11 @@ that only thinks and calls joins the group above it, its thought one of the grou
 |-----|---------|--------------|-----------------|
 | `enabled` | `true` | Turns the whole extension on or off | Always |
 | `style` | `"rail"` | `rail` or `frame`: how every box is edged. See [Styles](#styles) | Always |
-| `icons` | `true` | Nerd Font icons on boxes, rows and message labels, and the copy chips (a glyph instead of the word `copy`). A quote's chip is always the glyph: the cell in front of its gutter has room for one character | Always. Off, a user message loses its label, so its time goes too |
+| `icons` | `true` | Nerd Font icons on boxes, rows and message labels, and the copy chips (a glyph instead of the word `copy`). A quote's chip is always the glyph: the cell in front of its gutter has room for one character | Always. Set `userMessageLabel` to keep a user label and time with icons off |
 
 ### User messages
+
+Markdown horizontal rules (`---`) inside user and assistant messages use hyphens at Pi's usual width. Message edges and fenced-code borders stay solid.
 
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
@@ -274,7 +276,8 @@ that only thinks and calls joins the group above it, its thought one of the grou
 | `userMessageAlign` | `"left"` | `"left"`, `"center"` or `"right"`. Aligns the whole frame or rail and its top label, not each line of text. Multiline text keeps its left inset | With `userMessageFill` only the label moves. `userMessageStyle: "off"` ignores it |
 | `userMessageMaxWidth` | `"auto"` | The widest your message's text gets before it wraps, so its edges hug the narrower column: `"auto"` is the whole width, `0.7` is a fraction of it, `88` is a column count. Anything else falls back to `"auto"` | Any `userMessageStyle` but `off`. A label wider than the cap still widens the message to fit itself |
 | `userMessageFill` | `false` | Takes your message's edges to the whole width, like every other surface's, instead of hugging its text. The text still wraps at `userMessageMaxWidth` | Any `userMessageStyle` but `off` |
-| `userMessageTime` | `true` | Shows when you sent a message (`14:06`, with the date when it is not from today). The final reply's border keeps its own time | Needs `icons`, and any `userMessageStyle` but `off` |
+| `userMessageLabel` | `""` | Text in the top edge, in the same accent as the model name. Set it to `"user"` for `user 14:06` with icons off. With icons on, the icon precedes the text | Any `userMessageStyle` but `off`. Use a single line without control characters or `─` |
+| `userMessageTime` | `true` | Shows when you sent a message (`14:06`, with the date when it is not from today). The final reply's border keeps its own time | Needs `icons` or `userMessageLabel`, and any `userMessageStyle` but `off` |
 
 ### Final reply and turn folding
 
@@ -284,7 +287,7 @@ that only thinks and calls joins the group above it, its thought one of the grou
 | `finalReplyStyle` | `"rail"` | The final reply's own style: `frame`, `rail` or `off`. Unset, it follows `style`: see [Styles](#styles). The provider glyph, the model's name and the time sit in its top edge. `frameFinalReply` from before 0.9 still works: `true` is `frame`, `false` is `off` | Once the run settles, and only on a final text reply. Independent of `collapseTurns` and `frameMessages` |
 | `finalReplyBackground` | `"off"` | `"customMessageBg"` tints the reply body with the active theme's `customMessageBg`. Fenced code blocks styled by `codeBlocks`, including nested blocks, stay transparent, including the blank row immediately above and below each block when present. Prose and other reply body rows keep their full-width tint; `"off"` leaves the whole reply transparent. Markdown and syntax foregrounds, code rules, diff highlights and the reply's edges keep their own styling | Settled final replies drawn with `finalReplyStyle: "frame"` or `"rail"`. No effect on streaming text, process rows or tools |
 | `messageTimeFormat` | `"auto"` | The time in a message's top edge. `auto` is the clock, with the date when the message is not from today. Anything else is a pattern of `YYYY`, `M`, `MM`, `D`, `DD`, `H`, `HH`, `mm`, `ss` and literal text, such as `"M月D日 HH:mm:ss"`. Those letters are always read as tokens, so a word like `Mon` will not survive | Wherever a time is shown: a final reply drawn by `finalReplyStyle`, and a user message under `userMessageTime` |
-| `messageHeaderStyle` | `"inline"` | How a message's top edge sets out who and when. `inline`: `╭─ model 13:09 ───╮`. `split`: `╭── model ── 13:09 ───╮` | Where a label is drawn: a final reply drawn by `finalReplyStyle`, and a user message with `icons`. With no time to separate, or on an edge too narrow for it, `split` looks like `inline` |
+| `messageHeaderStyle` | `"inline"` | How a message's top edge sets out who and when. `inline`: `╭─ model 13:09 ───╮`. `split`: `╭── model ── 13:09 ───╮` | Where a label is drawn: a final reply drawn by `finalReplyStyle`, and a user message with `icons` or `userMessageLabel`. With no time to separate, or on an edge too narrow for it, `split` looks like `inline` |
 | `replyMetrics` | `false` | Adds the run's model metrics to the final reply's top edge, next to the time: mean `TTFT` (first-token wait) and output `tok/s`. `tok/s` is output tokens over the whole request duration, first-token wait included — the convention used by Inspect AI and Open WebUI. A resumed session has no stream timing, so the numbers are left out | A final reply drawn by `finalReplyStyle`, from a live run |
 
 See [Turn folding](#turn-folding) for what a fold keeps and how to open it.
@@ -352,7 +355,7 @@ and yellow for extension notices.
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
 | `dedupeErrors` | `true` | pi prints its own error rows (a failed request, an extension that threw) once per retry attempt. Folds the repeats into the first as `×N` and frames that row (`╭─ error ×3 ─╮`). pi's "Retry failed after N attempts" replaces it when pi gives up | Error rows only. Warnings, notes and an abort stay as pi drew them |
-| `cleanCopy` | `true` | Takes tidy's frames, rails and their rules out of what you copy, on select or with the copy key. A top border's label stays when it names a file — a `write` or `edit` box's path is what the drag was for | pi's fullscreen selection only. A terminal's own selection (shift or option and drag) never reaches tidy. A `rules` user message with `icons: false` has no label to tell its rules from a model's, so they stay |
+| `cleanCopy` | `true` | Takes tidy's frames, rails and their rules out of what you copy, on select or with the copy key. A top border's label stays when it names a file — a `write` or `edit` box's path is what the drag was for | pi's fullscreen selection only. A terminal's own selection (shift or option and drag) never reaches tidy. Unlabelled rails keep their rules |
 
 ## How it works
 
