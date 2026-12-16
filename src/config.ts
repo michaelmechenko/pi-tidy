@@ -44,7 +44,9 @@ export interface TidyConfig {
    * hugging its text. The text still wraps at `userMessageMaxWidth`.
    */
   userMessageFill: boolean;
-  /** Show a user message's time next to its icon. */
+  /** Optional text in the top edge, also shown with icons off. */
+  userMessageLabel: string;
+  /** Show a user message's time next to its label or icon. */
   userMessageTime: boolean;
   /** Fold a whole run live or only after settlement. */
   collapseTurns: CollapseTurns;
@@ -189,6 +191,7 @@ const DEFAULTS: TidyConfig = {
   userMessageAlign: "left",
   userMessageMaxWidth: "auto",
   userMessageFill: false,
+  userMessageLabel: "",
   userMessageTime: true,
   collapseTurns: "afterRun",
   finalReplyStyle: "rail",
@@ -308,6 +311,9 @@ export function parseConfig(toolbox: any): TidyConfig {
     userMessageAlign: toolbox?.userMessageAlign === "center" || toolbox?.userMessageAlign === "right" ? toolbox.userMessageAlign : DEFAULTS.userMessageAlign,
     userMessageMaxWidth: userMaxWidth(toolbox?.userMessageMaxWidth),
     userMessageFill: typeof toolbox?.userMessageFill === "boolean" ? toolbox.userMessageFill : DEFAULTS.userMessageFill,
+    userMessageLabel: typeof toolbox?.userMessageLabel === "string" && !/[\p{Cc}─]/u.test(toolbox.userMessageLabel)
+      ? toolbox.userMessageLabel.trim()
+      : DEFAULTS.userMessageLabel,
     userMessageTime: typeof toolbox?.userMessageTime === "boolean" ? toolbox.userMessageTime : DEFAULTS.userMessageTime,
     collapseTurns: ["off", "afterRun", "live"].includes(toolbox?.collapseTurns) ? toolbox.collapseTurns : DEFAULTS.collapseTurns,
     finalReplyStyle: finalReplyStyle(toolbox, style),

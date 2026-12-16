@@ -91,6 +91,21 @@ function openGroups(chat: Container) {
   assert.ok(headers(chat).every(line => line.includes("▾")));
 }
 
+test("an empty alwaysShowTools keeps edits and writes grouped live and when reopening a turn", () => {
+  for (const name of ["edit", "write"]) for (const restored of [false, true]) {
+    const { chat, tools } = fixture("afterRun", false, name, false, restored);
+    patchToolBoxFrames({ groupTools: true, groupOpen: false, icons: false, alwaysShowTools: [] });
+    if (restored) openTurn(chat, "afterRun");
+    const folded = frame(chat).join("\n");
+    assert.match(folded, /▸ 3 calls/);
+    assert.doesNotMatch(folded, /x\.ts|THOUGHT_/);
+    send(chat, "click", line => line.includes("▸ 3 calls"));
+    assert.ok(tools.every(tool => !tool.expanded));
+    send(chat, "click", line => line.includes(`${name} ✓`));
+    assert.ok(tools[1].expanded);
+  }
+});
+
 test("folding a turn forgets which of its calls were open", () => {
   const { chat, tools } = fixture("afterRun", false);
   openTurn(chat, "afterRun");

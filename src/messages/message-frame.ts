@@ -213,7 +213,9 @@ export interface ContainerBoxOptions {
   userMaxWidth?: number | "auto";
   /** The user message's edges take the whole width instead of hugging its text (#92). */
   userFill?: boolean;
-  /** The framed user message's time next to its icon. */
+  /** Text for the top edge, independent of icons. */
+  userLabel?: string;
+  /** The framed user message's time next to its label or icon. */
   userTime?: boolean;
   /** `tidy.messageTimeFormat`. */
   timeFormat?: string;
@@ -235,6 +237,7 @@ interface ResolvedContainerOptions {
   userAlign: MessageAlign;
   userMaxWidth: number | "auto";
   userFill: boolean;
+  userLabel: string;
   userTime: boolean;
   timeFormat: string;
   headerStyle: HeaderStyle;
@@ -391,8 +394,8 @@ export function patchContainerBoxes(
   borderColors: { user: string; custom: string },
   options: ContainerBoxOptions = {},
 ): void {
-  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
-  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userTime, timeFormat, headerStyle });
+  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
+  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userLabel, userTime, timeFormat, headerStyle });
   if (!enabled && !includeUser) return;
   if (includeUser) installUserMessageTimes();
 
@@ -442,12 +445,13 @@ export function patchContainerBoxes(
         const { icons } = live;
         const align = isUserMessage ? live.userAlign : "left";
         const borderColor = live.borderColors[kind];
-        const userTime = isUserMessage && live.userTime ? (this as any)[USER_MESSAGE_TIME] : undefined;
+        const showHeader = isUserMessage && (icons || !!live.userLabel);
+        const userTime = showHeader && live.userTime ? (this as any)[USER_MESSAGE_TIME] : undefined;
         // The clock is painted into the border every frame, but its text only
         // changes when the day it belongs to rolls over. Key the cache on the
         // minute the label was built for and format the two dates on a miss,
         // not on every rendered row.
-        const labelMinute = isUserMessage && icons && typeof userTime === "number" ? Math.floor(Date.now() / 60_000) : 0;
+        const labelMinute = typeof userTime === "number" ? Math.floor(Date.now() / 60_000) : 0;
         const w = Math.max(4, width);
         // A custom message's icon takes two cells of its first row; rendering
         // the box narrower keeps every line lossless. A user message carries
@@ -472,7 +476,9 @@ export function patchContainerBoxes(
         if (iconInRow && !lifted) content[0] = ` ${icon} ${content[0].replace(/^ +/, "")}`;
         const label = lifted && icons ? `${theme.fg(borderColor, icon)} ${lifted}` : lifted;
 
-        const sample = theme.fg(borderColor, "·");
+        const sample = theme.fg(borderColor, "·")
+          + (showHeader && live.userLabel ? theme.fg("accent", "·") : "")
+          + (typeof userTime === "number" ? theme.fg("dim", "·") : "");
         const cache = this.__msgFrameCache;
         const revision = optionsRevision();
         if (
@@ -487,11 +493,13 @@ export function patchContainerBoxes(
         )
           return cache.out;
 
-        const header = isUserMessage && icons
+        const header = showHeader
           ? messageHeader(
               theme,
               borderColor,
-              theme.fg(borderColor, icon),
+              live.userLabel
+                ? theme.fg("accent", icons ? `${icon} ${live.userLabel}` : live.userLabel)
+                : theme.fg(borderColor, icon),
               typeof userTime === "number" ? italicDim(theme, formatMessageTime(userTime, live.timeFormat)) : "",
               live.headerStyle,
               w,
@@ -504,8 +512,7 @@ export function patchContainerBoxes(
         // separation in itself, so a second row reads as a stray gap.
         let out: string[];
         if (isUserMessage) {
-          // `╭─  ─╮`: the icon is the frame's, so the text starts on its own
-          // row and copies without it. No icons, no label: a plain top border.
+          // The label belongs to the frame, so the text copies without it.
           const framed = hugContent(content, w, visibleWidth(header?.label ?? ""));
           const frameWidth = live.userFill ? w : framed.width;
           const frame = drawFrame(framed.lines, frameWidth, theme, borderColor, undefined, live.userOpen);

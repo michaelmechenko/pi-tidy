@@ -156,6 +156,13 @@ test("clean copy is on by default and only a boolean turns it off", () => {
   }
 });
 
+test("a user label is optional, trimmed and cannot insert control characters or border rules", () => {
+  withSettings({ tidy: { userMessageLabel: " user " } }, () => assert.equal(loadConfig().userMessageLabel, "user"));
+  for (const value of [undefined, false, " ", "a\nb", "\x1b[31mred", "a─b"]) {
+    withSettings({ tidy: { userMessageLabel: value } }, () => assert.equal(loadConfig().userMessageLabel, ""));
+  }
+});
+
 test("a user message's time shows by default and only a boolean hides it", () => {
   for (const [value, expected] of [[undefined, true], [false, false], [true, true], ["no", true]] as const) {
     withSettings({ tidy: { userMessageTime: value } }, () => assert.equal(loadConfig().userMessageTime, expected));

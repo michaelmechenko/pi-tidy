@@ -75,6 +75,18 @@ function foregrounds(rows: readonly string[]): number {
   return new Set(rows.flatMap((row) => row.match(/\x1b\[38;[0-9;]*m/g) ?? [])).size;
 }
 
+test("Markdown rules use hyphens at Pi's width without changing code or frame rules", () => {
+  const text = "First.\n\n---\n\nSecond.\n\n```text\n---\n────\n```";
+  for (const width of [40, 100]) {
+    const { plain } = fixture(text, { width, finalReplyBackground: "customMessageBg" });
+    assert.ok(plain.some(row => inner(row).trim() === "-".repeat(Math.min(width - 4, 80))), plain.join("\n"));
+    assert.ok(plain.some(row => inner(row).trim() === "---"));
+    assert.ok(plain.some(row => inner(row).trim() === "────"));
+    assert.ok(plain.some(row => /^├─+┤$/.test(row)));
+    assert.match(plain.at(-1)!, /^╰─+╯$/);
+  }
+});
+
 test("both fences become rules that join the reply's frame", () => {
   const { plain } = fixture(`Before.\n\n\`\`\`fish\n${FISH}\n\`\`\`\n`);
   const open = plain.findIndex((line) => line.includes(" fish ") && line.includes(CHIP.copy));
