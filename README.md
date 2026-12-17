@@ -12,7 +12,7 @@ every box is drawn one way: rails by default, rounded frames if you prefer.
 
 ## Features
 
-- **One style for everything** — `style` draws every box the same way: rails (the default: each box with only its rules above and below), or rounded frames. The lines a run or an open group hangs on are drawn in both
+- **One style for everything** — `style` draws every box the same way: rails (the default: horizontal rules only, with no bottom rule on final replies), or rounded frames. The lines a run or an open group hangs on are drawn in both
 - **A screen that breathes** — one blank row between your message and its run, one before your next prompt, none inside one thing, and a folded run's reply right under its summary. Opened, a run reads as steps: a thought, the text it led to and the calls it made sit together, and each step that says something stands one row clear of the last, the reply too. Every message edge is the theme's border grey and the model's name on the reply is the one accent; a summary's words are grey and each tool's icon wears its tool's colour
 - **Rounded borders** — ╭╮╰╯ box drawing instead of pi's ┌┐└┘, transparent by default, so terminal transparency works
 - **Every tool box** — built-in tools, MCP calls (pi-mcp-adapter), subagents and any other extension's tools get the same frame, a kind icon, and the tool's own border color on success (pending stays grey, errors red)
@@ -101,7 +101,7 @@ toggles either. A steer that beats the first answer changes nothing: with nothin
 it, it belongs to the run it landed in.
 
 Opened, the process hangs on a line under the summary's marker, and the line comes down into the
-reply's top edge and on to its bottom one, in either style. A box from `alwaysShowTools` joins the rail of a group that is open right above or
+reply's top edge and alongside the reply to its last row. A box from `alwaysShowTools` joins the rail of a group that is open right above or
 below it. A run that fails with no text keeps the failure in view when it folds.
 
 `finalReplyStyle` draws only a settled final text reply, keeping pi's Markdown and mouse targets —
@@ -235,20 +235,19 @@ Colors are theme color names, so they follow the active theme. `thinkingColor` a
 `style` draws every surface tidy puts an edge on — your messages, the final reply, tool boxes,
 thinking and error boxes, compaction, branch and extension messages, your `!` commands — in one of two
 ways. `frame` is a rounded box. `rail`, the default, is the same box with its sides and corners taken
-away: the rules above and below are left, and the text keeps its column. The lines that say what belongs
-together are structure, not style, and both draw them: an opened run's line, an open group's gutter.
-Under an opened run that line comes down into the reply's top edge and ends in its bottom one.
+away. The text keeps its column. Final replies have a header but no rule underneath; other rails keep
+both horizontal rules. Both styles draw an opened run's line and an open group's gutter.
 
 `userMessageStyle` and `finalReplyStyle` set one surface apart: set, it wins; unset, the surface
 follows `style`. Both also take `off`, pi's own look. `rules`, a rail's name before 0.11, reads as `rail`.
 
 | | `frame` | `rail` |
 |---|---|---|
-| Edges | Four, with rounded corners | A rule above and below |
+| Edges | Four, with rounded corners | A rule above and below, except final replies have only the top rule |
 | Colour | The surface's own: `messageBorderColors` for a message, `toolColors` and the call's state for a tool box | The same |
 | Label | Set into the top edge | Set into the top rule, in the same cells |
 | Text | One cell in from each side | In the same column, with nothing beside it |
-| A reply's code block | Its rules meet both sides: `├─ fish 󰆒 ───┤` | Its rules start and end in the text's column: `─ fish 󰆒 ───` |
+| A reply's code block | Its rules meet both sides: `├╌ fish 󰆒 ╌╌╌┤` | Its rules start and end in the text's column: `╌ fish 󰆒 ╌╌╌` |
 | Rows inside the top and bottom edges | One on the reply | None |
 | Width | Your message hugs its text, up to `userMessageMaxWidth`, and can sit on the left, in the center, or on the right (`userMessageAlign`); `userMessageFill` gives it the whole width too. Everything else takes the whole width | The same |
 
@@ -268,7 +267,7 @@ that only thinks and calls joins the group above it, its thought one of the grou
 
 ### User messages
 
-Markdown horizontal rules (`---`) inside user and assistant messages use hyphens at Pi's usual width. Message edges and fenced-code borders stay solid.
+Markdown horizontal rules (`---`) inside user and assistant messages use hyphens at Pi's usual width. Message edges are solid (`─`), and styled code blocks have dashed borders (`╌`).
 
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
@@ -285,7 +284,7 @@ Markdown horizontal rules (`---`) inside user and assistant messages use hyphens
 |-----|---------|--------------|-----------------|
 | `collapseTurns` | `"afterRun"` | Folds a whole run's process to one line. `afterRun` waits until the run settles, `live` folds while it runs and keeps the latest assistant text visible, `off` never folds | Always, with grouping on or off |
 | `finalReplyStyle` | `"rail"` | The final reply's own style: `frame`, `rail` or `off`. Unset, it follows `style`: see [Styles](#styles). The provider glyph, the model's name and the time sit in its top edge. `frameFinalReply` from before 0.9 still works: `true` is `frame`, `false` is `off` | Once the run settles, and only on a final text reply. Independent of `collapseTurns` and `frameMessages` |
-| `finalReplyBackground` | `"off"` | `"customMessageBg"` tints the reply body with the active theme's `customMessageBg`. Fenced code blocks styled by `codeBlocks`, including nested blocks, stay transparent, including the blank row immediately above and below each block when present. Prose and other reply body rows keep their full-width tint; `"off"` leaves the whole reply transparent. Markdown and syntax foregrounds, code rules, diff highlights and the reply's edges keep their own styling | Settled final replies drawn with `finalReplyStyle: "frame"` or `"rail"`. No effect on streaming text, process rows or tools |
+| `finalReplyBackground` | `"off"` | `"customMessageBg"` tints the reply body with the active theme's `customMessageBg`. Fenced code blocks styled by `codeBlocks`, including nested blocks, stay transparent from the opening rule through the closing rule. Prose and other reply body rows keep their full-width tint; `"off"` leaves the whole reply transparent. Markdown and syntax foregrounds, code rules, diff highlights and the reply's edges keep their own styling | Settled final replies drawn with `finalReplyStyle: "frame"` or `"rail"`. No effect on streaming text, process rows or tools |
 | `messageTimeFormat` | `"auto"` | The time in a message's top edge. `auto` is the clock, with the date when the message is not from today. Anything else is a pattern of `YYYY`, `M`, `MM`, `D`, `DD`, `H`, `HH`, `mm`, `ss` and literal text, such as `"M月D日 HH:mm:ss"`. Those letters are always read as tokens, so a word like `Mon` will not survive | Wherever a time is shown: a final reply drawn by `finalReplyStyle`, and a user message under `userMessageTime` |
 | `messageHeaderStyle` | `"inline"` | How a message's top edge sets out who and when. `inline`: `╭─ model 13:09 ───╮`. `split`: `╭── model ── 13:09 ───╮` | Where a label is drawn: a final reply drawn by `finalReplyStyle`, and a user message with `icons` or `userMessageLabel`. With no time to separate, or on an edge too narrow for it, `split` looks like `inline` |
 | `replyMetrics` | `false` | Adds the run's model metrics to the final reply's top edge, next to the time: mean `TTFT` (first-token wait) and output `tok/s`. `tok/s` is output tokens over the whole request duration, first-token wait included — the convention used by Inspect AI and Open WebUI. A resumed session has no stream timing, so the numbers are left out | A final reply drawn by `finalReplyStyle`, from a live run |
@@ -319,7 +318,7 @@ See [Turn folding](#turn-folding) for what a fold keeps and how to open it.
 | `splitDiffMinWidth` | `72` | Box width below which the panes give way to pi's unified diff | Needs `splitDiff` |
 | `diffLines` | `20` | Diff rows in a collapsed edit box, starting a third of the budget above the first change, with `… (N more lines, M total, ctrl+o to expand)` under them. `0` keeps just the summary row | Only when the panes are drawn. pi's unified diff has no limit, so with `splitDiff: false` or in a narrower box a long diff is shown whole |
 | `diffContext` | `4` | Unchanged lines an edit keeps on each side of a change, `0` to `4`. pi writes four and folds the rest into `...`; fewer are cut out of that, more cannot be put back | Edit boxes, two panes or pi's unified diff, and an edit inside a program's call list |
-| `codeBlocks` | `true` | Draws a reply's fenced blocks as a section: the two fence rows become rules, the opening one labelled with its language and a copy chip (`├─ fish 󰆒 ────┤`), and they join the reply's frame or rail at the edges. The code rows are pi's own, apart from the chip: it lights up and the pointer turns into a hand while it is under it (needs a terminal without tmux, where pi tracks the pointer), and shows a tick for a moment after a click puts the block's text on the clipboard. A `diff` block goes side by side instead, under the same switch and width as an edit's diff, and languages highlight.js has no grammar for (`fish`, `.env`, TOML) get the closest one it does — `md`/`markdown` and `tex`/`latex` blocks are highlighted directly, since pi's highlighter has no grammar for either. `false` leaves pi's own fences | Assistant replies that tidy draws (needs `collapseTurns` or `finalReplyStyle`). A pi whose Markdown has no `renderToken` keeps its own code blocks, and tidy says so once at session start. With `icons: false` the chip is the word `copy` instead |
+| `codeBlocks` | `true` | Replaces a reply's code fences with dashed rules and removes one blank row immediately above and below the block when present. Blank lines inside the code stay. The opening rule shows the language and a copy chip (`├╌ fish 󰆒 ╌╌╌╌┤`). The code rows are pi's own, apart from the chip: it lights up and the pointer turns into a hand while it is under it (needs a terminal without tmux, where pi tracks the pointer), and shows a tick for a moment after a click puts the block's text on the clipboard. A `diff` block goes side by side instead, under the same switch and width as an edit's diff, and languages highlight.js has no grammar for (`fish`, `.env`, TOML) get the closest one it does — `md`/`markdown` and `tex`/`latex` blocks are highlighted directly, since pi's highlighter has no grammar for either. `false` leaves pi's own fences | Assistant replies that tidy draws (needs `collapseTurns` or `finalReplyStyle`). A pi whose Markdown has no `renderToken` keeps its own code blocks, and tidy says so once at session start. With `icons: false` the chip is the word `copy` instead |
 
 ### Markdown and LaTeX
 

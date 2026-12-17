@@ -3,7 +3,7 @@ import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHea
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
-import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type CodeSpan, type QuoteChip } from "./code-blocks.ts";
+import { COPIED_MS, chipLabels, compactFences, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type CodeSpan, type QuoteChip } from "./code-blocks.ts";
 import { paint } from "../draw/paint.ts";
 import { FRAME_PADDING_Y, GAP_PART, GAP_RUN } from "../draw/rhythm.ts";
 import { optionsRevision, tidyEnabled } from "../live.ts";
@@ -291,7 +291,7 @@ class ReplyBody extends Box {
     const joint = paint(this.theme, this.color, "┤");
     const rule = paint(this.theme, this.color, RULE_GLYPH);
     let blockIndex = 0;
-    return super.render(width).map((line, row) => {
+    return super.render(width).map((line, row, rows) => {
       // pi's OSC 133 zones belong at the row's edges. The frame used to leave
       // them inside: zone A landed after the left border, and B/C before the
       // right one. Terminals that cache semantic prompts then misrender the
@@ -307,7 +307,8 @@ class ReplyBody extends Box {
         return start + paint(this.theme, this.color, "├") + rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule + joint + end;
       }
       const inner = sliceByColumn(clean, 1, width - 2);
-      const bodyRow = row - this.padY;
+      // Frame padding takes the tint of the nearest body row.
+      const bodyRow = Math.max(0, Math.min(row - this.padY, rows.length - 2 * this.padY - 1));
       while (this.codeSpans[blockIndex] && bodyRow > this.codeSpans[blockIndex]!.to) blockIndex++;
       const block = this.codeSpans[blockIndex];
       const inFence = block && bodyRow >= block.from;
@@ -458,7 +459,7 @@ function codeBlocksFor(component: any, options: CodeBlockOptions): CodeBlocks | 
       if (block) walked.push({ ...block, nested });
     }
     hook.blocks = walked.length === tokens.length && tokens.length ? walked : hook.drawn.length ? hook.drawn : before;
-    const spliced = spliceQuoteChips(rows, hook.quotes, hook.options.theme);
+    const spliced = spliceQuoteChips(compactFences(rows, hook.blocks), hook.quotes, hook.options.theme);
     hook.quoteSpans = spliced.spans;
     hook.out = spliced.rows;
     return hook.out;
@@ -469,9 +470,9 @@ function codeBlocksFor(component: any, options: CodeBlockOptions): CodeBlocks | 
 
 /**
  * A code block's rule where nothing meets it. A frame's joint is the lead in front of the
- * language; without one, the label would start where the closing rule does (` fish ───`
- * over `──────`). A rule cell goes in at `at` and the row gives up its last rule cell, so
- * the block opens in the column it closes in: `─ fish ───`. Everything after `at` moves
+ * language; without one, the label would start where the closing rule does (` fish ╌╌╌`
+ * over `╌╌╌╌╌╌`). A rule cell goes in at `at` and the row gives up its last rule cell, so
+ * the block opens in the column it closes in: `╌ fish ╌╌╌`. Everything after `at` moves
  * one cell right, the chip with it (`RAIL_CHIP_SHIFT`).
  */
 function leadRule(row: string, at: number, rule: string): string {
@@ -482,7 +483,7 @@ const RAIL_CHIP_SHIFT = 1;
 
 /**
  * A rule in a message hanging on an open run joins the run's line on its left and runs
- * on to the row's end: `├─ fish ─── copy ──────`. Frames only: on a rail it keeps to
+ * on to the row's end: `├╌ fish copy ╌╌╌╌╌╌`. Frames only: on a rail it keeps to
  * the text's column. The rows come back in place, so indexes still match.
  */
 function railRules(body: readonly string[], rules: ReadonlySet<number>, theme: ThemeLike, color: string): string[] {
@@ -494,7 +495,7 @@ function railRules(body: readonly string[], rules: ReadonlySet<number>, theme: T
     const lead = line.startsWith(ZONE_A) ? ZONE_A : "";
     const clean = lead ? line.slice(ZONE_A.length) : line;
     const width = visibleWidth(clean);
-    // The rail and the Markdown's padding become `├─`; the rule keeps its own leading
+    // The rail and the Markdown's padding become `├╌`; the rule keeps its own leading
     // space and the cells that are left.
     const content = sliceByColumn(clean, 2, Math.max(0, width - 3));
     const rest = Math.max(0, width - 2 - visibleWidth(content));
@@ -678,15 +679,13 @@ export function presentTurn(component: any, width: number, draw: (width: number,
     finally { component[LAYOUT] = layout; }
   } };
   if (framed) {
-    // An open run's line comes down into the reply's corner and carries on down its
-    // left edge to the bottom one: a frame's side, or the only vertical a rail has.
+    // An open run's line joins the header and continues beside the reply body.
     const top = labeledTopBorder(width, theme, color, label, "left", lead, undefined, !frame);
-    view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : RULE_GLYPH, "├") : top, 0, 0));
+    view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : "─", "├") : top, 0, 0));
     const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, codeSpans);
     box.addChild(source);
     view.addChild(box);
-    const bottom = frame ? `╰${"─".repeat(width - 2)}╯` : `${railOpen ? "╰" : RULE_GLYPH}${RULE_GLYPH.repeat(width - 1)}`;
-    view.addChild(new Text(paint(theme, color, bottom), 0, 0));
+    if (frame) view.addChild(new Text(paint(theme, color, `╰${"─".repeat(width - 2)}╯`), 0, 0));
   } else view.addChild(source);
   const out = view.render(width);
   // A body inside `ReplyBody` sits one cell right of the row: the pointer's column has

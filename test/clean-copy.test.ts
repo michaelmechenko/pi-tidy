@@ -140,9 +140,9 @@ test("a code block inside a rail comes out first, and its rules close nothing", 
   const lines = [
     `── model ${"─".repeat(21)}`,
     "  text",
-    `  ─ fish \u{f0192} ${"─".repeat(16)}`,
+    `  ╌ fish \u{f0192} ${"╌".repeat(17)}`,
     "    set -l x 1",
-    `  ${"─".repeat(26)}`,
+    `  ${"╌".repeat(26)}`,
     "  more",
     "─".repeat(30),
   ];

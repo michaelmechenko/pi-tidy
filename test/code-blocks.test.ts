@@ -82,7 +82,7 @@ test("Markdown rules use hyphens at Pi's width without changing code or frame ru
     assert.ok(plain.some(row => inner(row).trim() === "-".repeat(Math.min(width - 4, 80))), plain.join("\n"));
     assert.ok(plain.some(row => inner(row).trim() === "---"));
     assert.ok(plain.some(row => inner(row).trim() === "────"));
-    assert.ok(plain.some(row => /^├─+┤$/.test(row)));
+    assert.ok(plain.some(row => /^├╌+┤$/.test(row)));
     assert.match(plain.at(-1)!, /^╰─+╯$/);
   }
 });
@@ -91,8 +91,8 @@ test("both fences become rules that join the reply's frame", () => {
   const { plain } = fixture(`Before.\n\n\`\`\`fish\n${FISH}\n\`\`\`\n`);
   const open = plain.findIndex((line) => line.includes(" fish ") && line.includes(CHIP.copy));
   assert.ok(open >= 0, plain.join("\n"));
-  assert.match(plain[open]!, new RegExp(`^├─ fish ${CHIP.copy} ─+┤$`), "the language and chip sit on the rule");
-  const close = plain.findIndex((line, row) => row > open && /^├─+┤$/.test(line));
+  assert.match(plain[open]!, new RegExp(`^├╌ fish ${CHIP.copy} ╌+┤$`), "the language and chip sit on the rule");
+  const close = plain.findIndex((line, row) => row > open && /^├╌+┤$/.test(line));
   assert.ok(close > open, plain.join("\n"));
   assert.ok(!plain.some((line) => line.includes("```")), "no fence rows left");
   assert.deepEqual(plain.slice(open + 1, close).map(inner), FISH.split("\n").map((line) => `  ${line}`));
@@ -219,7 +219,7 @@ function tintColumns(row: string, fill: string): number[] {
   return columns;
 }
 
-test("the fenced block and its adjacent blank rows are transparent, but prose gaps stay tinted", () => {
+test("dashed fences touch the prose, but code blanks and tinted prose gaps stay", () => {
   const text = "Intro.\n\nShort **prose** with `inline code`.\n\n```ini\n    indented_fixture = 1\n\nshort = 2\n```\n\nAnother paragraph.";
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
   for (const replyStyle of ["frame", "rail"] as const) for (const width of [40, 79]) for (const outputPad of [1, 3]) {
@@ -232,8 +232,10 @@ test("the fenced block and its adjacent blank rows are transparent, but prose ga
     for (const index of [first - 1, first, after]) {
       assert.deepEqual(tintColumns(rows[index]!, fill), fullBody, `${replyStyle}/${width}/${outputPad}: full prose or separator row`);
     }
-    assert.equal(after, code + 5, "one blank row follows the closing rule");
-    for (const index of [code - 2, code, code + 1, code + 2, after - 1]) {
+    assert.equal(code, first + 2, plain.join("\n"));
+    assert.equal(after, code + 4, plain.join("\n"));
+    assert.match(plain[code + 1]!, /^[│ ]+$/, "the blank inside the block stays");
+    for (const index of [code, code + 1, code + 2]) {
       assert.deepEqual(tintColumns(rows[index]!, fill), [], `${replyStyle}/${width}/${outputPad}: code row ${index - code}`);
     }
     assert.deepEqual(tintColumns(rows[code - 1]!, fill), [], "opening rule is unchanged");
@@ -264,7 +266,7 @@ test("fenced code in a list or quote is transparent from opening to closing rule
     const fullBody = Array.from({ length: width - 2 }, (_, i) => i + 1);
     for (let row = code; row <= last; row++) assert.deepEqual(tintColumns(rows[row]!, fill), [], "each code row is transparent edge to edge");
     for (const row of [code - 1, last + 1]) {
-      assert.match(plain[row]!, /─{2,}/, "the fence rule is still drawn");
+      assert.match(plain[row]!, /╌{2,}/, "the fence rule is still drawn");
       assert.deepEqual(tintColumns(rows[row]!, fill), [], "the whole rule row is transparent");
     }
     for (const marker of ["List prose.", "Unnested prose."]) {
@@ -274,28 +276,36 @@ test("fenced code in a list or quote is transparent from opening to closing rule
   }
 });
 
-test("quote rails and frame padding can border a fence without picking up the reply tint", () => {
+test("a fence at the frame edge keeps transparent frame padding", () => {
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
-  for (const text of ["```ini\nx = 1\n```", "> Before.\n>\n> ```ini\n> x = 1\n> ```\n>\n> After."]) {
-    const { rows, plain } = fixture(text, { finalReplyBackground: "customMessageBg" });
-    const code = plain.findIndex((line) => line.includes("x = 1"));
-    assert.ok(code >= 2 && code + 2 < rows.length, plain.join("\n"));
-    for (const row of [code - 2, code + 2]) {
-      assert.match(plain[row]!, /^[│\s]+$/, plain.join("\n"));
-      assert.deepEqual(tintColumns(rows[row]!, fill), []);
-    }
+  const { rows, plain } = fixture("```ini\nx = 1\n```", { finalReplyBackground: "customMessageBg" });
+  const code = plain.findIndex((line) => line.includes("x = 1"));
+  for (const row of [code - 2, code + 2]) {
+    assert.match(plain[row]!, /^│ +│$/, plain.join("\n"));
+    assert.deepEqual(tintColumns(rows[row]!, fill), []);
   }
+});
+
+test("quoted fences touch quoted prose and adjacent blocks share no spacer", () => {
+  const text = "> Before.\n>\n> ```ini\n> x = 1\n> ```\n>\n> After.\n\n```txt\na\n```\n\n```txt\nb\n```";
+  const { plain } = fixture(text, { replyStyle: "rail" });
+  const code = plain.findIndex(line => line.includes("x = 1"));
+  assert.match(plain[code - 2]!, /│ Before\./);
+  assert.match(plain[code + 2]!, /│ After\./);
+  const first = plain.findIndex(line => line.includes(" txt "));
+  assert.match(plain[first + 2]!, /^ +╌+ *$/);
+  assert.match(plain[first + 3]!, /^ +╌ txt /);
 });
 
 test("a literal line of rule characters does not end the transparent fenced block", () => {
   const width = 79;
   const fill = getTheme()!.bg!("customMessageBg", " ").split(" ")[0]!;
-  const text = "```txt\n──────\nsecond fixture row\n```\n\nOutside.";
+  const text = "```txt\n╌╌╌╌╌╌\nsecond fixture row\n```\n\nOutside.";
   const config = { width, replyStyle: "rail", finalReplyBackground: "customMessageBg" } as const;
   for (const codeBlocks of [true, false]) {
     const { rows, plain } = fixture(text, { ...config, codeBlocks });
     const body = Array.from({ length: width - 2 }, (_, i) => i + 1);
-    const literal = plain.findIndex((line) => /^ {4}─{6} *$/.test(line));
+    const literal = plain.findIndex((line) => /^ {4}╌{6} *$/.test(line));
     assert.ok(literal >= 0 && plain[literal + 1]!.includes("second fixture row"), plain.join("\n"));
     for (const row of [literal, literal + 1]) {
       assert.deepEqual(tintColumns(rows[row]!, fill), codeBlocks ? [] : body);
@@ -337,7 +347,7 @@ test("final reply tint preserves the rendered Markdown, code rules, diff fills a
     for (const i of [0, 1, rule, on.rows.length - 1]) assert.equal(on.rows[i], off.rows[i], "gap, header, code rule and bottom are unchanged");
     const exceptBase = (row: string) => row.replaceAll(fill, "").replaceAll("\x1b[49m", "");
     assert.deepEqual(on.rows.map(exceptBase), off.rows.map(exceptBase), "including all foregrounds and OSC markers");
-    const close = on.plain.findIndex((line, index) => index > rule && /^[├ ]?─+[┤ ]?$/.test(line));
+    const close = on.plain.findIndex((line, index) => index > rule && /^├?╌+┤?$/.test(line.trim()));
     assert.ok(close > rule, on.plain.join("\n"));
     const offBlock = off.rows.slice(rule, close + 1);
     if (width >= 79) assert.ok(offBlock.some((row) => row.includes("const") && /\x1b\[48;/.test(row)), "the wide diff has explicit highlights");
@@ -365,17 +375,17 @@ test("an info string shows only its language, and a bare fence says code", () =>
   assert.ok(open >= 0, withInfo.plain.join("\n"));
   assert.ok(!withInfo.plain[open]!.includes("title"), "the whole info string is not the label");
   const bare = fixture("```\nplain text\n```\n");
-  assert.ok(bare.plain.some((line) => new RegExp(`^├─ code ${CHIP.copy} ─+┤$`).test(line)), bare.plain.join("\n"));
+  assert.ok(bare.plain.some((line) => new RegExp(`^├╌ code ${CHIP.copy} ╌+┤$`).test(line)), bare.plain.join("\n"));
 });
 
 test("a rail reply's code block joins nothing: its rules sit inside, where the text is", () => {
   const { plain } = fixture(`\`\`\`fish\n${FISH}\n\`\`\`\n`, { replyStyle: "rail" });
   const open = plain.findIndex((line) => line.includes(" fish ") && line.includes(CHIP.copy));
   assert.ok(open >= 0, plain.join("\n"));
-  assert.match(plain[open]!.trimEnd(), new RegExp(`^  ─ fish ${CHIP.copy} ─+$`), "no side to meet, so no corner either");
-  const close = plain.findIndex((line, row) => row > open && /^ +─+$/.test(line.trimEnd()));
-  assert.ok(close > open, plain.join("\n"));
-  assert.equal(plain[open]!.indexOf("─"), plain[close]!.indexOf("─"), "it opens in the column it closes in");
+  assert.match(plain[open]!.trimEnd(), new RegExp(`^  ╌ fish ${CHIP.copy} ╌+$`), "no side to meet, so no corner either");
+  const close = plain.findIndex((line, row) => row > open && /^ +╌+$/.test(line.trimEnd()));
+  assert.equal(close, plain.length - 1, plain.join("\n"));
+  assert.equal(plain[open]!.indexOf("╌"), plain[close]!.indexOf("╌"), "it opens in the column it closes in");
   assert.ok(!plain.some((line) => /[├┤│]/.test(line)), plain.join("\n"));
 });
 
@@ -421,14 +431,14 @@ test("a pi whose Markdown has no renderToken reports no code blocks", () => {
 test("copying across a block takes the rules out and keeps the code", () => {
   const { rows, plain } = fixture(`\`\`\`fish\n${FISH}\n\`\`\`\n`);
   const open = plain.findIndex((line) => line.includes(" fish ") && line.includes(CHIP.copy));
-  const close = plain.findIndex((line, row) => row > open && /^├─+┤$/.test(line));
+  const close = plain.findIndex((line, row) => row > open && /^├╌+┤$/.test(line));
   const cleaned = cleanTranscriptRows(rows, open, close);
   assert.equal(cleaned.changed, true);
   assert.equal(cleaned.rows[0], null, "the opening rule is chrome");
   assert.equal(cleaned.rows.at(-1), null, "and so is the closing one");
   const text = cleaned.rows.slice(1, -1).filter((row) => row).map((row) => row!.text.trimEnd()).join("\n");
   assert.ok(text.includes("set -l x 1"), text);
-  assert.ok(!text.includes("─") && !text.includes(CHIP.copy), text);
+  assert.ok(!text.includes("╌") && !text.includes(CHIP.copy), text);
 });
 
 /**
@@ -540,7 +550,7 @@ test("an open turn's rail joins a code block's rules and keeps its chip live", a
     const fx = turnFixture(`\`\`\`fish\n${FISH}\n\`\`\`\n`, { process: true, openTurn: true });
     const open = fx.plain.findIndex((line) => line.includes(" fish ") && line.includes(CHIP.copy));
     assert.ok(open >= 0, fx.plain.join("\n"));
-    assert.match(fx.plain[open]!, new RegExp(`^├─ fish ${CHIP.copy} ─+$`), "the rule joins the rail and keeps its own lead");
+    assert.match(fx.plain[open]!, new RegExp(`^├╌ fish ${CHIP.copy} ╌+$`), "the rule joins the rail and keeps its own lead");
     assert.equal(visibleWidth(fx.plain[open]!), W, "and runs the full width");
     click(fx.chat, fx.plain[open]!.indexOf(CHIP.copy), open, W, fx.plain.length);
     await new Promise((resolve) => setImmediate(resolve));
@@ -569,7 +579,7 @@ test("a block in a quote or a list item keeps its chip and stays off the frame",
     assert.equal(rows.length, 3, fx.plain.join("\n"));
     await clickEachChip(fx, written);
     assert.deepEqual(written, [quoted, quoted, FISH], "each chip copies its own block, prefixes and all");
-    const joints = fx.plain.filter((line) => line.startsWith("├─") && line.includes(" fish "));
+    const joints = fx.plain.filter((line) => line.startsWith("├╌") && line.includes(" fish "));
     assert.equal(joints.length, 1, "only the top-level block joins the frame");
     assert.ok(fx.plain.some((line) => line.includes(" 1.  fish ")), "the list's own rule keeps its marker");
   } finally {
