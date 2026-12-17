@@ -37,7 +37,8 @@ export function chipLabels(icons: boolean): { copy: string; copied: string } {
 /** Every shape a chip is painted in, so a row read back from the screen can be recognised. */
 export const CHIP_LABELS = [COPY_CHIP, COPIED_CHIP, COPY_WORD, COPIED_WORD] as const;
 /** The glyph a fence row is drawn with once it becomes a rule. */
-export const RULE_GLYPH = "─";
+export const RULE_GLYPH = "╌";
+const RULE_ONLY = new RegExp(`^${RULE_GLYPH}+$`);
 
 /**
  * Languages highlight.js has no grammar for, and the closest one it does. pi paints a
@@ -190,7 +191,7 @@ function bodyIndent(row: string | undefined): string {
 }
 
 /**
- * `─ fish copy ───────`: one row of the width asked for. The label and the chip sit
+ * `╌ fish copy ╌╌╌╌╌╌╌`: one row of the width asked for. The label and the chip sit
  * together right after the joint, and the rule runs on from there in the colour of
  * the edges it joins, so a block inside a frame is drawn in the frame's own line.
  */
@@ -230,7 +231,7 @@ export function repaintChip(body: readonly string[], span: ChipSpan, theme: Them
 }
 
 /**
- * A row that is a block's rule: `─ fish ─── copy ─`, or a bare `────`. Both are
+ * A row that is a block's rule: `╌ fish copy ╌╌╌`, or a bare `╌╌╌╌`. Both are
  * returned with the frame's corners and rails taken off, so a caller can test the
  * shape without knowing how the row is hung.
  */
@@ -241,12 +242,12 @@ export function ruleCells(line: string): string {
 /** A block's opening rule: a language, the chip beside it, then rule to the end. */
 export function isOpenRule(line: string): boolean {
   const chip = CHIP_LABELS.join("|");
-  return new RegExp(`^─+ [^\\s─]+ (?:${chip}) ─*$`).test(ruleCells(line));
+  return new RegExp(`^${RULE_GLYPH}+ \\S+ (?:${chip}) ${RULE_GLYPH}*$`).test(ruleCells(line));
 }
 
 /** A row that is nothing but rule glyphs, which is how a block closes. */
 export function isRuleOnly(line: string): boolean {
-  return /^─+$/.test(ruleCells(line));
+  return RULE_ONLY.test(ruleCells(line));
 }
 
 /**
@@ -303,7 +304,7 @@ function bodyRows(text: string, lang: string, width: number, indent: number, opt
  */
 function ruleText(row: string): { bare: string; prefixed: boolean } {
   // A quote's chip sits in front of the border, so a block that opens on the quote's
-  // first row is met through it: `󰆒│ ─ fish ─` is still the block's opening rule.
+  // first row is met through it: `󰆒│ ╌ fish ╌` is still the block's opening rule.
   const text = visibleText(row).trim().replace(new RegExp(`^${COPY_CHIP}\\s*`), "");
   const prefix = /^(?:[│>]\s*|(?:\d+[.)]|[-+*])\s+)+/.exec(text);
   return prefix ? { bare: text.slice(prefix[0].length).trim(), prefixed: true } : { bare: text, prefixed: false };
@@ -311,20 +312,28 @@ function ruleText(row: string): { bare: string; prefixed: boolean } {
 
 /** Whether a row is this block's opening rule: the label, then rule to the end. */
 function isOpening(bare: string, block: CodeBlock): boolean {
-  // A row too narrow for the label drew a plain rule, and so did this pi when it cannot copy.
-  if (!block.chip || !block.open.includes(block.chip)) return /^─+$/.test(bare);
-  const label = `${block.lang} ${block.chip}`;
-  return bare.startsWith(label) && /^─*$/.test(bare.slice(label.length).trim());
+  if (RULE_ONLY.test(block.open)) return RULE_ONLY.test(bare);
+  const label = block.chip ? `${block.lang} ${block.chip}` : block.lang;
+  return bare.startsWith(label) && RULE_ONLY.test(bare.slice(label.length).trim());
 }
 
-/** A missing body row is blank too: in a frame, the adjacent row is then its padding. */
-function fenceSpacer(row: string | undefined, nested = false): boolean {
-  const text = visibleText(row ?? "").trim();
-  return !text || (nested && /^(?:│\s*)+$/.test(text));
+/** Trim Markdown's separators before the parent measures the child or places any chips.
+ * Only matched pairs qualify: blank lines inside code and native message padding stay. */
+export function compactFences(rows: readonly string[], blocks: readonly CodeBlock[]): readonly string[] {
+  if (!blocks.length) return rows;
+  const skip = new Set<number>();
+  for (const [index, { from, to }] of ruleRows(rows, blocks).codeSpans.entries()) {
+    for (const row of [from - 1, to + 1]) {
+      if (rows[row] === undefined) continue;
+      const text = visibleText(rows[row]).trim();
+      if (!text || (blocks[index]?.nested && /^(?:│\s*)+$/.test(text))) skip.add(row);
+    }
+  }
+  return skip.size ? rows.filter((_, row) => !skip.has(row)) : rows;
 }
 
 export interface CodeSpan {
-  /** Inclusive untinted range: both rules and at most one adjacent spacer on each side. */
+  /** Inclusive untinted range, from the opening to the closing rule. */
   from: number;
   to: number;
 }
@@ -346,16 +355,13 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
     // A closing rule is a bare run of them, so it matches every block's: only look
     // for one once its own block's opening row has been seen.
     if (!pending) {
-      if (!/^─+$/.test(bare)) continue;
+      if (!RULE_ONLY.test(bare)) continue;
       // Nesting can narrow the native rule. Accept its actual rendered edge
       // too, but not a short literal run of dashes inside the fenced code.
       const drawn = visibleText(body[row]!);
       const right = visibleWidth(drawn.trimEnd());
       if (bare !== block.close && right !== openingRight) continue;
-      codeSpans.push({
-        from: fenceSpacer(body[openingRow - 1], block.nested) ? openingRow - 1 : openingRow,
-        to: fenceSpacer(body[row + 1], block.nested) ? row + 1 : row,
-      });
+      codeSpans.push({ from: openingRow, to: row });
       // Only a rule with nothing in front can take the frame's corner. A quote or a
       // list marker pushes it right, and so does a nested block's tab, so both stay
       // a plain row: a joint in the middle of a frame is not a joint.

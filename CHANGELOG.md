@@ -14,10 +14,15 @@ What changed in each released version of pi-tidy (published as
 - `userMessageAlign: "center"` centers your frame or rail and its label. The text inside stays left-aligned. The default is still `"left"`.
 - `finalReplyBackground: "customMessageBg"` uses your theme's custom-message background inside a settled final reply's frame or rail. Streaming text and tool rows stay as they were. Set it to `"off"` (the default) to keep the reply transparent. Both options are in `/tidy settings`.
 
+### Changed
+
+- Assistant code blocks now have dashed borders with no extra blank row between the border and nearby prose. Blank lines inside code stay intact. Set `codeBlocks: false` to keep pi's own fences.
+- Final replies in `rail` style keep the model header and end on the last line of the answer, without an underline. `finalReplyStyle: "frame"` still draws a closed box.
+
 ### Fixed
 
 - Intercom messages keep their own full-width frame, without a second border or `...` down the right side. Other extension messages no longer lose their last columns with icons off.
-- Top-level and nested fenced code blocks stay transparent from their opening rule to their closing rule. The blank row immediately above or below a fence is transparent too. Other paragraph gaps keep the reply tint; intentional diff highlights are unchanged.
+- Top-level and nested fenced code blocks stay transparent from their opening rule to their closing rule. Paragraph gaps keep the reply tint; intentional diff highlights are unchanged.
 - Selected folds keep their enclosing rails and indentation unchanged. The underline and selection color start at the disclosure glyph or, for tool calls like edit and write, the header’s rule or title.
 - Keyboard-selected fold text is underlined in the theme’s yellow `warning` color instead of reversing the whole row. Navigating to a turn fold reveals up to four rows above it to retain the user prompt.
 - Only one blank row separates a reply from your next prompt, in both frame and rail styles.

@@ -18,8 +18,8 @@
  *   come off.
  * - A rail (`tidy.style: "rail"`): the same box without its sides. A labelled top
  *   rule pairs with the next plain one of its width in its column, and the blank cell
- *   where each side was comes off with the inset; a reply on an open run has the run's
- *   `│` in that cell, and its bottom rule ends the line with `╰`. A rail with no label
+ *   where each side was comes off with the inset. Replies have no bottom rule: pi's
+ *   OSC 133 markers delimit their body just below the header. A rail with no label
  *   (`!` commands, `icons: false`) keeps its rules: two bare rules are also what a
  *   model's own `---` looks like.
  *
@@ -32,7 +32,7 @@
 import { sliceByColumn, stripTerminalSequences, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { liveSlot, tidyEnabled } from "./live.ts";
 import { USER_RAIL_GLYPH } from "./messages/user-message.ts";
-import { CHIP_LABELS, COPY_CHIP, COPIED_CHIP, isOpenRule, isRuleOnly } from "./turns/code-blocks.ts";
+import { CHIP_LABELS, COPY_CHIP, COPIED_CHIP, isOpenRule, isRuleOnly, RULE_GLYPH } from "./turns/code-blocks.ts";
 
 /** `null` drops the row. `leftTrim` is the columns taken off its left edge. */
 export type CleanedRow = { text: string; leftTrim: number } | null;
@@ -131,22 +131,29 @@ export function cleanTranscriptRows(
     }
   }
 
-  // A code block's rules are chrome, above and below. Only the opening one can say
-  // what it is (the chip carries it), so its closing rule is the next row that is
-  // nothing but rule glyphs. A model's own `---` rule stays where it is. This runs
-  // before the passes below so their pairing never mistakes a rule for a message edge.
+  // Pair each chip with a rule in the same column. Literal dashes in the code
+  // are indented further, and the word `copied` can push the right edge out.
   for (let row = 0; row < plain.length; row++) {
     if (!isOpenRule(plain[row]!)) continue;
-    dropped.add(row);
+    const column = plain[row]!.indexOf(RULE_GLYPH);
     for (let below = row + 1; below < plain.length; below++) {
-      if (!isRuleOnly(plain[below]!)) continue;
+      if (lines[below]!.includes("\x1b]133;A\x07")) break;
+      if (plain[below]!.indexOf(RULE_GLYPH) !== column || !isRuleOnly(plain[below]!)) continue;
+      dropped.add(row);
       dropped.add(below);
       break;
     }
   }
 
-  // Rails. They run after the code blocks', whose rules would otherwise read as a
-  // labelled top and its bottom; whatever those passes took is not looked at again.
+  // The side's cell, then the inset every row of the box has after it.
+  function trimRail(start: number, end: number, left: number): void {
+    const body = Array.from({ length: end - start }, (_, index) => start + index).filter((inner) => !dropped.has(inner));
+    const inset = body.every((inner) => /^(?: |$)/.test(plain[inner]!.slice(left + 1).trimEnd())) ? 1 : 0;
+    for (const inner of body) railRows.set(inner, left + 1 + inset);
+  }
+
+  // Rails. A user message carries its start marker on the header itself; only a
+  // reply starts its zone on the following row. The end can be a code rule.
   const tops: Array<{ row: number; width: number; left: number }> = [];
   for (let row = 0; row < plain.length; row++) {
     if (dropped.has(row) || frameRows.has(row) || labelRows.has(row)) continue;
@@ -154,6 +161,17 @@ export function cleanTranscriptRows(
     const left = HANG_RE.exec(raw)![0].length;
     const edge = raw.slice(left).trimEnd();
     if (LABELED_RULE_RE.test(edge)) {
+      if (lines[row + 1]?.includes("\x1b]133;A\x07")) {
+        for (let end = row + 1; end < lines.length; end++) {
+          if (end > row + 1 && lines[end]!.includes("\x1b]133;A\x07")) break;
+          if (!lines[end]!.includes("\x1b]133;C\x07")) continue;
+          dropped.add(row);
+          trimRail(row + 1, end + 1, left);
+          row = end;
+          break;
+        }
+        continue;
+      }
       tops.push({ row, width: visibleWidth(edge), left });
       continue;
     }
@@ -168,10 +186,7 @@ export function cleanTranscriptRows(
     const label = edgeLabel(plain[top.row]!.slice(top.left).trimEnd());
     if (label) labelRows.set(top.row, { text: label.text, leftTrim: top.left + label.offset });
     else dropped.add(top.row);
-    // The side's cell, then the inset every row of the box has after it.
-    const body = Array.from({ length: row - top.row - 1 }, (_, index) => top.row + 1 + index).filter((inner) => !dropped.has(inner));
-    const inset = body.every((inner) => /^(?: |$)/.test(plain[inner]!.slice(left + 1).trimEnd())) ? 1 : 0;
-    for (const inner of body) railRows.set(inner, left + 1 + inset);
+    trimRail(top.row + 1, row, left);
   }
 
   const rows: CleanedRow[] = [];

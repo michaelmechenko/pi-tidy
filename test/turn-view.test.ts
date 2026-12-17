@@ -6,6 +6,7 @@ import { patchToolBoxFrames } from "../src/tools/tool-frame.ts";
 import { disableHoverForTests, enableHoverForTests, resetHover } from "../src/hover.ts";
 import { resetGroups } from "../src/tools/tool-groups.ts";
 import { cleanTranscriptRows } from "../src/clean-copy.ts";
+import { setClipboardWriter } from "../src/clipboard.ts";
 import { clipToWidth, formatMessageTime, visibleText } from "../src/draw/frame-draw.ts";
 import { DEFAULT_TOOL_ICON, toolKindIcon } from "../src/draw/icons.ts";
 import { paint } from "../src/draw/paint.ts";
@@ -636,10 +637,9 @@ test("a rail reply is its frame without sides or corners, and copies as its text
     // The label sits in the same cells as on the frame's top edge.
     assert.equal(plain[top], framed[framed.findIndex((line) => line.includes("claude-sonnet-4-5"))]!.replace(/[╭╮]/g, "─"));
     assert.equal(visibleWidth(rows[top]!), W);
-    const bottom = plain.findIndex((line, row) => row > top && /^─+$/.test(line));
-    assert.ok(bottom > top + 1);
-    assert.equal(visibleWidth(rows[bottom]!), W);
-    for (const line of plain.slice(top + 1, bottom)) assert.doesNotMatch(line, /[│├┤╭╮╰╯]/, line);
+    const bottom = plain.length - 1;
+    assert.match(plain[bottom]!, /^ +╌+ *$/, "the closing code fence is the last row");
+    for (const line of plain.slice(top + 1)) assert.doesNotMatch(line, /[│├┤╭╮╰╯]/, line);
     const text = plain.find((line) => line.includes("Fixed the result"))!;
     assert.equal(text.indexOf("Fixed"), framed.find((line) => line.includes("Fixed the result"))!.indexOf("Fixed"), "the text keeps its column");
     const cleaned = cleanTranscriptRows(rows, top, bottom).rows;
@@ -648,6 +648,33 @@ test("a rail reply is its frame without sides or corners, and copies as its text
     assert.ok(cleaned.some((row) => row?.text.startsWith("Fixed the result")), cleaned.map((row) => (row ? row.text : "NULL")).join("\n"));
     assert.ok(cleaned.some((row) => row?.text.trim() === "const value = 2;"), "the code is still what copies");
   } finally {
+    turnOptions.set(options);
+  }
+});
+
+test("a rail ends on the last prose row and cleaning stops before the next message", () => {
+  const options = turnOptions.get();
+  try {
+    const { chat } = talkedTo([user, closing(1100, "First.\n\n```txt\n╌╌╌\n```\n\nLast.")]);
+    turnOptions.set({ ...turnOptions.get(), replyStyle: "rail" });
+    const plain = frame(chat);
+    const y = plain.findIndex(line => line.includes(" txt copy "));
+    const x = plain[y]!.indexOf("copy");
+    setClipboardWriter(async () => {});
+    chat.handleMouse({ type: "click", button: "left", x, y, screenX: x, screenY: y, width: W, height: plain.length, shift: false, alt: false, ctrl: false });
+    const rows = chat.render(W);
+    assert.match(visibleText(rows[y]!), / txt copied /);
+    assert.equal(visibleText(rows.at(-1)!).trim(), "Last.");
+    const top = rows.findIndex(line => visibleText(line).includes(" test "));
+    assert.ok(top >= 0);
+    const next = new UserMessageComponent("Next question").render(W);
+    const all = [...rows, ...next];
+    const clean = cleanTranscriptRows(all, top, all.length - 1).rows;
+    assert.deepEqual(clean.slice(0, rows.length - top).map(row => row?.text.trimEnd() ?? null),
+      [null, "First.", null, "  ╌╌╌", null, "Last."]);
+    assert.deepEqual(clean.slice(rows.length - top), cleanTranscriptRows(next, 0, next.length - 1).rows);
+  } finally {
+    setClipboardWriter(undefined);
     turnOptions.set(options);
   }
 });
@@ -713,7 +740,7 @@ test("rhythm: a row after your message, none between a folded summary and the re
   assert.ok(rows[reply + 2]!.includes("Fixed the result"), rows.join("\n"));
   const bottom = rows.findIndex((line, index) => index > reply && line.startsWith("╰"));
   assert.match(rows[bottom - 1]!, /^│ +│$/, "and over the bottom one");
-  const rule = rows.findIndex((line) => line.startsWith("├─ ts "));
+  const rule = rows.findIndex((line) => line.startsWith("├╌ ts "));
   assert.ok(rule > reply && rows[rule]!.endsWith("┤"), `a code block still meets both edges:\n${rows.join("\n")}`);
 });
 
@@ -725,7 +752,7 @@ test("rhythm: a run nothing of yours started stands two rows clear of the one be
   assert.deepEqual(rows.slice(0, 2), ["", ""]);
 });
 
-test("an open run's line comes down through the reply's own gap into its corner, and on to its bottom one", () => {
+test("an open run's line joins the reply header and stops at the last rail row or frame corner", () => {
   for (const replyStyle of ["frame", "rail"] as const) {
     const { chat } = fixture();
     turnOptions.set({ ...turnOptions.get(), replyStyle });
@@ -736,10 +763,12 @@ test("an open run's line comes down through the reply's own gap into its corner,
     assert.notEqual(rows[reply - 2]!.trimEnd(), "│", "and only one");
     assert.ok(rows[reply]!.startsWith("├─ "), `${replyStyle}: ${rows[reply]}`);
     assert.equal(visibleWidth(rows[reply]!), W);
-    const bottom = rows.findIndex((line, index) => index > reply && line.startsWith("╰"));
-    assert.ok(bottom > reply, `${replyStyle}: the line ends in the bottom edge\n${rows.join("\n")}`);
-    assert.ok(rows.slice(reply + 1, bottom).every((line) => line.startsWith("│") || line.startsWith("├")), `${replyStyle}\n${rows.join("\n")}`);
-    assert.equal(rows[bottom]!.endsWith("╯"), replyStyle === "frame", rows[bottom]);
+    assert.ok(rows.slice(reply + 1, -1).every((line) => line.startsWith("│") || line.startsWith("├")), `${replyStyle}\n${rows.join("\n")}`);
+    assert.match(rows.at(-1)!, replyStyle === "frame" ? /^╰─+╯$/ : /^│ +╌+ *$/);
+    const cleaned = cleanTranscriptRows(chat.render(W), reply, rows.length - 1).rows;
+    assert.equal(cleaned[0], null);
+    assert.equal(cleaned.at(-1), null);
+    assert.ok(cleaned.some(row => row?.text.trim() === "const value = 2;"));
     // The header row is where it was drawn; the pointer still finds it.
     click(chat, (line) => line.includes("took"));
     assert.ok(!frame(chat).some((line) => line.startsWith("│ ▾")), "folded again through a click on the header");
