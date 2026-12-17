@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AssistantMessageComponent, UserMessageComponent, ToolExecutionComponent, createReadToolDefinition, createEditToolDefinition, initTheme } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageComponent, UserMessageComponent, ToolExecutionComponent, createBashToolDefinition, createReadToolDefinition, createEditToolDefinition, initTheme } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { patchToolBoxFrames } from "../src/tools/tool-frame.ts";
 import { disableHoverForTests, enableHoverForTests, resetHover } from "../src/hover.ts";
@@ -328,6 +328,49 @@ test("outer toggling preserves groupOpen and forgets a manually opened tool box"
   assert.ok(frame(chat).some((line) => line.includes("✓") && line.includes("read")), "the row is back");
 });
 
+test("open groups show compact rows until the whole run settles, then return on reopen", (t) => {
+  const options = turnOptions.get();
+  t.after(() => turnOptions.set(options));
+  resetGroups();
+  patchToolBoxFrames({ groupTools: true, groupOpen: true, toolRowLines: 1, icons: false });
+  turnOptions.set({ ...options, collapseTurns: "afterRun", replyStyle: "rail", frameFinalReply: true, icons: false });
+  const store = new TurnStore();
+  turnStore.set(store);
+  store.begin(1000);
+  store.note(user);
+  const chat = new Container();
+  chat.addChild(new UserMessageComponent(user.content));
+  for (const [index, command] of ["git status", "git diff"].entries()) {
+    const id = "bash-" + index;
+    const message = { ...first, timestamp: 1100 + index * 100, content: [{ type: "toolCall", id, name: "bash", arguments: { command } }] };
+    store.note(message, true);
+    chat.addChild(new AssistantMessageComponent(message, true));
+    const tool = new ToolExecutionComponent("bash", id, { command }, {}, createBashToolDefinition(cwd) as any, ui, cwd);
+    tool.setExpanded(false); tool.setArgsComplete(); tool.markExecutionStarted();
+    chat.addChild(tool);
+    const result = { content: [{ type: "text" as const, text: "hidden output" }], isError: false, durationMs: 10 };
+    tool.updateResult(result);
+    store.note({ role: "toolResult", toolCallId: id, toolName: "bash", ...result });
+  }
+  const calls = (rows: readonly string[]) => rows.filter(line => line.includes("bash ✓"));
+  const active = frame(chat);
+  assert.ok(active.some(line => line.includes("▾ 2 calls")), active.join("\n"));
+  assert.equal(calls(active).length, 2);
+  assert.match(calls(active)[0]!, /git status/);
+  assert.match(calls(active)[1]!, /git diff/);
+  assert.doesNotMatch(active.join("\n"), /hidden output/);
+  const answer = closing(1500, "Done.");
+  store.note(answer, true);
+  chat.addChild(new AssistantMessageComponent(answer, true));
+  store.settle(false, 1800);
+  const settled = frame(chat);
+  assert.ok(settled.some(line => /▸ took .*2 calls.*bash×2/.test(line)), settled.join("\n"));
+  assert.equal(calls(settled).length, 0);
+  assert.ok(settled.some(line => line.includes("Done.")));
+  click(chat, line => line.includes("took"));
+  assert.deepEqual(calls(frame(chat)), calls(active));
+});
+
 test("afterRun keeps an active run open; live folds it and replaces its latest text", () => {
   const active = fixture("afterRun", false);
   assert.ok(frame(active.chat).join("\n").includes("Checking the implementation"));
@@ -638,7 +681,8 @@ test("a rail reply is its frame without sides or corners, and copies as its text
     assert.equal(plain[top], framed[framed.findIndex((line) => line.includes("claude-sonnet-4-5"))]!.replace(/[╭╮]/g, "─"));
     assert.equal(visibleWidth(rows[top]!), W);
     const bottom = plain.length - 1;
-    assert.match(plain[bottom]!, /^ +╌+ *$/, "the closing code fence is the last row");
+    assert.equal(plain[bottom], "─".repeat(W));
+    assert.match(plain[bottom - 1]!, /^ +╌+ *$/, "the dashed code fence is above the solid footer");
     for (const line of plain.slice(top + 1)) assert.doesNotMatch(line, /[│├┤╭╮╰╯]/, line);
     const text = plain.find((line) => line.includes("Fixed the result"))!;
     assert.equal(text.indexOf("Fixed"), framed.find((line) => line.includes("Fixed the result"))!.indexOf("Fixed"), "the text keeps its column");
@@ -652,7 +696,7 @@ test("a rail reply is its frame without sides or corners, and copies as its text
   }
 });
 
-test("a rail ends on the last prose row and cleaning stops before the next message", () => {
+test("a rail ends with a solid rule after prose and cleaning stops before the next message", () => {
   const options = turnOptions.get();
   try {
     const { chat } = talkedTo([user, closing(1100, "First.\n\n```txt\n╌╌╌\n```\n\nLast.")]);
@@ -664,14 +708,15 @@ test("a rail ends on the last prose row and cleaning stops before the next messa
     chat.handleMouse({ type: "click", button: "left", x, y, screenX: x, screenY: y, width: W, height: plain.length, shift: false, alt: false, ctrl: false });
     const rows = chat.render(W);
     assert.match(visibleText(rows[y]!), / txt copied /);
-    assert.equal(visibleText(rows.at(-1)!).trim(), "Last.");
+    assert.equal(visibleText(rows.at(-2)!).trim(), "Last.");
+    assert.equal(visibleText(rows.at(-1)!), "─".repeat(W));
     const top = rows.findIndex(line => visibleText(line).includes(" test "));
     assert.ok(top >= 0);
     const next = new UserMessageComponent("Next question").render(W);
     const all = [...rows, ...next];
     const clean = cleanTranscriptRows(all, top, all.length - 1).rows;
     assert.deepEqual(clean.slice(0, rows.length - top).map(row => row?.text.trimEnd() ?? null),
-      [null, "First.", null, "  ╌╌╌", null, "Last."]);
+      [null, "First.", "", null, "  ╌╌╌", null, "", "Last.", null]);
     assert.deepEqual(clean.slice(rows.length - top), cleanTranscriptRows(next, 0, next.length - 1).rows);
   } finally {
     setClipboardWriter(undefined);
@@ -752,7 +797,7 @@ test("rhythm: a run nothing of yours started stands two rows clear of the one be
   assert.deepEqual(rows.slice(0, 2), ["", ""]);
 });
 
-test("an open run's line joins the reply header and stops at the last rail row or frame corner", () => {
+test("an open run's line joins the reply header and ends at the solid rail or frame corner", () => {
   for (const replyStyle of ["frame", "rail"] as const) {
     const { chat } = fixture();
     turnOptions.set({ ...turnOptions.get(), replyStyle });
@@ -764,7 +809,7 @@ test("an open run's line joins the reply header and stops at the last rail row o
     assert.ok(rows[reply]!.startsWith("├─ "), `${replyStyle}: ${rows[reply]}`);
     assert.equal(visibleWidth(rows[reply]!), W);
     assert.ok(rows.slice(reply + 1, -1).every((line) => line.startsWith("│") || line.startsWith("├")), `${replyStyle}\n${rows.join("\n")}`);
-    assert.match(rows.at(-1)!, replyStyle === "frame" ? /^╰─+╯$/ : /^│ +╌+ *$/);
+    assert.equal(rows.at(-1), replyStyle === "frame" ? "╰" + "─".repeat(W - 2) + "╯" : "╰" + "─".repeat(W - 1));
     const cleaned = cleanTranscriptRows(chat.render(W), reply, rows.length - 1).rows;
     assert.equal(cleaned[0], null);
     assert.equal(cleaned.at(-1), null);

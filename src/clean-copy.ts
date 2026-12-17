@@ -18,8 +18,8 @@
  *   come off.
  * - A rail (`tidy.style: "rail"`): the same box without its sides. A labelled top
  *   rule pairs with the next plain one of its width in its column, and the blank cell
- *   where each side was comes off with the inset. Replies have no bottom rule: pi's
- *   OSC 133 markers delimit their body just below the header. A rail with no label
+ *   where each side was comes off with the inset. A reply's OSC 133 markers delimit
+ *   its body between the rules. A rail with no label
  *   (`!` commands, `icons: false`) keeps its rules: two bare rules are also what a
  *   model's own `---` looks like.
  *
@@ -167,6 +167,12 @@ export function cleanTranscriptRows(
           if (!lines[end]!.includes("\x1b]133;C\x07")) continue;
           dropped.add(row);
           trimRail(row + 1, end + 1, left);
+          // Only the matching solid rule just outside the zone is chrome.
+          const footer = plain[end + 1]?.trimEnd();
+          if (footer && HANG_RE.exec(footer)![0].length === left &&
+              RAIL_CLOSE_RE.test(footer.slice(left)) && visibleWidth(footer.slice(left)) === visibleWidth(edge)) {
+            dropped.add(end + 1);
+          }
           row = end;
           break;
         }
