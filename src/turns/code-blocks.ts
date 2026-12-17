@@ -317,23 +317,14 @@ function isOpening(bare: string, block: CodeBlock): boolean {
   return bare.startsWith(label) && RULE_ONLY.test(bare.slice(label.length).trim());
 }
 
-/** Trim Markdown's separators before the parent measures the child or places any chips.
- * Only matched pairs qualify: blank lines inside code and native message padding stay. */
-export function compactFences(rows: readonly string[], blocks: readonly CodeBlock[]): readonly string[] {
-  if (!blocks.length) return rows;
-  const skip = new Set<number>();
-  for (const [index, { from, to }] of ruleRows(rows, blocks).codeSpans.entries()) {
-    for (const row of [from - 1, to + 1]) {
-      if (rows[row] === undefined) continue;
-      const text = visibleText(rows[row]).trim();
-      if (!text || (blocks[index]?.nested && /^(?:│\s*)+$/.test(text))) skip.add(row);
-    }
-  }
-  return skip.size ? rows.filter((_, row) => !skip.has(row)) : rows;
+/** At a frame edge, the padding stands in for a missing Markdown separator. */
+function fenceSpacer(row: string | undefined, nested = false): boolean {
+  const text = visibleText(row ?? "").trim();
+  return !text || (nested && /^(?:│\s*)+$/.test(text));
 }
 
 export interface CodeSpan {
-  /** Inclusive untinted range, from the opening to the closing rule. */
+  /** Both rules and at most one adjacent spacer on each side, inclusive. */
   from: number;
   to: number;
 }
@@ -361,7 +352,10 @@ export function ruleRows(body: readonly string[], blocks: readonly CodeBlock[]):
       const drawn = visibleText(body[row]!);
       const right = visibleWidth(drawn.trimEnd());
       if (bare !== block.close && right !== openingRight) continue;
-      codeSpans.push({ from: openingRow, to: row });
+      codeSpans.push({
+        from: fenceSpacer(body[openingRow - 1], block.nested) ? openingRow - 1 : openingRow,
+        to: fenceSpacer(body[row + 1], block.nested) ? row + 1 : row,
+      });
       // Only a rule with nothing in front can take the frame's corner. A quote or a
       // list marker pushes it right, and so does a nested block's tab, so both stay
       // a plain row: a joint in the middle of a frame is not a joint.

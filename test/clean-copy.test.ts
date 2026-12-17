@@ -136,6 +136,16 @@ test("a rail reply on an open run: `├─` above, the run's line beside, `╰` 
   assert.deepEqual(texts(cleanTranscriptRows(lines, 0, 4).rows), [null, "first", "", "second", null]);
 });
 
+test("after a reply zone, only a matching solid footer belongs to the rail", () => {
+  const header = "── model " + "─".repeat(21);
+  const body = "\x1b]133;A\x07  last line\x1b]133;B\x07\x1b]133;C\x07";
+  for (const footer of ["─".repeat(30), "─".repeat(29), " " + "─".repeat(30), "╌".repeat(30)]) {
+    const lines = [header, body, footer, "next"];
+    assert.deepEqual(texts(cleanTranscriptRows(lines, 0, 3).rows),
+      [null, "last line", footer === "─".repeat(30) ? null : footer, "next"]);
+  }
+});
+
 test("a code block inside a rail comes out first, and its rules close nothing", () => {
   const lines = [
     `── model ${"─".repeat(21)}`,

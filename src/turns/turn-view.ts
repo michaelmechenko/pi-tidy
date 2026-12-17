@@ -3,12 +3,12 @@ import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHea
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
-import { COPIED_MS, chipLabels, compactFences, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type CodeSpan, type QuoteChip } from "./code-blocks.ts";
+import { COPIED_MS, chipLabels, quoteChip, repaintChip, ruleCodeToken, ruleRows, RULE_GLYPH, spliceQuoteChips, type ChipSpan, type CodeBlock, type CodeBlockOptions, type CodeBlocks, type CodeSpan, type QuoteChip } from "./code-blocks.ts";
 import { paint } from "../draw/paint.ts";
 import { FRAME_PADDING_Y, GAP_PART, GAP_RUN } from "../draw/rhythm.ts";
 import { optionsRevision, tidyEnabled } from "../live.ts";
 import { claimHover, hoverBand, isRowHovered, requestHoverRender } from "../hover.ts";
-import { getTheme, type ThemeLike } from "../theme-access.ts";
+import { codeBackground, getTheme, type ThemeLike } from "../theme-access.ts";
 import { jobNoteCount } from "../tools/background-jobs.ts";
 import { toolKindName } from "../tools/tool-groups.ts";
 import { folded, messageKey, turnFor, turnOptions, turnStore, type Turn, type TurnLlmMetrics } from "./turn-state.ts";
@@ -261,6 +261,7 @@ class ReplyBody extends Box {
   private color: string;
   private closed: boolean;
   private fill?: string;
+  private codeFill?: string;
   private codeSpans: readonly CodeSpan[];
   /** What stands in the left cell: the frame's side, the run's line through a rail, or nothing. */
   private side: string;
@@ -275,7 +276,7 @@ class ReplyBody extends Box {
    * text pressed against a border is the cramped look, and a rail, with no border beside
    * the text, never has it.
    */
-  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill: string | undefined, codeSpans: readonly CodeSpan[]) {
+  constructor(theme: ThemeLike, color: string, closed: boolean, side: string, rules: ReadonlySet<number>, fill: string | undefined, codeFill: string | undefined, codeSpans: readonly CodeSpan[]) {
     super(1, closed ? FRAME_PADDING_Y : 0);
     this.padY = closed ? FRAME_PADDING_Y : 0;
     this.theme = theme;
@@ -283,6 +284,7 @@ class ReplyBody extends Box {
     this.closed = closed;
     this.side = side;
     this.fill = fill;
+    this.codeFill = codeFill;
     this.codeSpans = codeSpans;
     this.rules = rules;
   }
@@ -291,7 +293,7 @@ class ReplyBody extends Box {
     const joint = paint(this.theme, this.color, "┤");
     const rule = paint(this.theme, this.color, RULE_GLYPH);
     let blockIndex = 0;
-    return super.render(width).map((line, row, rows) => {
+    return super.render(width).map((line, row) => {
       // pi's OSC 133 zones belong at the row's edges. The frame used to leave
       // them inside: zone A landed after the left border, and B/C before the
       // right one. Terminals that cache semantic prompts then misrender the
@@ -300,20 +302,21 @@ class ReplyBody extends Box {
       const clean = markers.length ? line.replace(ZONE_MARKERS, "") : line;
       const start = markers.filter((marker) => marker === ZONE_A).join("");
       const end = markers.filter((marker) => marker !== ZONE_A).join("");
-      // A rule joins the frame: the border cell becomes a corner and the padding
-      // cell beside it turns into rule, so the line is unbroken edge to edge.
-      if (this.rules.has(row - this.padY)) {
-        if (!this.closed) return start + this.side + leadRule(sliceByColumn(clean, 1, width - 2), 1, rule) + end;
-        return start + paint(this.theme, this.color, "├") + rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule + joint + end;
-      }
-      const inner = sliceByColumn(clean, 1, width - 2);
-      // Frame padding takes the tint of the nearest body row.
-      const bodyRow = Math.max(0, Math.min(row - this.padY, rows.length - 2 * this.padY - 1));
+      const bodyRow = row - this.padY;
       while (this.codeSpans[blockIndex] && bodyRow > this.codeSpans[blockIndex]!.to) blockIndex++;
       const block = this.codeSpans[blockIndex];
-      const inFence = block && bodyRow >= block.from;
-      const tinted = this.fill && !inFence ? withBaseBackground(inner, this.fill) : inner;
-      return start + this.side + tinted + (this.closed ? border : "") + end;
+      const fill = block && bodyRow >= block.from ? this.codeFill : this.fill;
+      // A frame's rules meet the sides, but their background stops before the joints.
+      const isRule = this.rules.has(bodyRow);
+      const joined = isRule && this.closed;
+      let inner = joined
+        ? rule + sliceByColumn(clean, 2, Math.max(0, width - 4)) + rule
+        : sliceByColumn(clean, 1, width - 2);
+      if (isRule && !joined) inner = leadRule(inner, 1, rule);
+      if (fill) inner = withBaseBackground(inner, fill);
+      const left = joined ? paint(this.theme, this.color, "├") : this.side;
+      const right = joined ? joint : this.closed ? border : "";
+      return start + left + inner + right + end;
     });
   }
 }
@@ -459,7 +462,7 @@ function codeBlocksFor(component: any, options: CodeBlockOptions): CodeBlocks | 
       if (block) walked.push({ ...block, nested });
     }
     hook.blocks = walked.length === tokens.length && tokens.length ? walked : hook.drawn.length ? hook.drawn : before;
-    const spliced = spliceQuoteChips(compactFences(rows, hook.blocks), hook.quotes, hook.options.theme);
+    const spliced = spliceQuoteChips(rows, hook.quotes, hook.options.theme);
     hook.quoteSpans = spliced.spans;
     hook.out = spliced.rows;
     return hook.out;
@@ -629,9 +632,10 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   const fill = framed && options.finalReplyBackground === "customMessageBg"
     ? theme.bg?.("customMessageBg", " ").split(" ", 1)[0] : undefined;
   const codeSpans = fill ? ruled.codeSpans : [];
+  const codeFill = codeSpans.length ? codeBackground(theme) : undefined;
   const codeSpanKey = codeSpans.map(({ from, to }) => `${from},${to}`).join(";");
   const revision = optionsRevision();
-  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.codeSpanKey === codeSpanKey && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
+  if (cache && cache.turn === turn && cache.width === width && cache.line === line && cache.label === label && cache.lead === lead && cache.color === color && cache.revision === revision && cache.framed === framed && cache.fill === fill && cache.codeFill === codeFill && cache.codeSpanKey === codeSpanKey && cache.railOpen === railOpen && cache.runGap === runGap && cache.stepGap === stepGap && sameLines(cache.body, body)) {
     component[LAYOUT] = cache.layout;
     installMouse(component);
     return withFolds(cache.out, targets);
@@ -682,10 +686,11 @@ export function presentTurn(component: any, width: number, draw: (width: number,
     // An open run's line joins the header and continues beside the reply body.
     const top = labeledTopBorder(width, theme, color, label, "left", lead, undefined, !frame);
     view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : "─", "├") : top, 0, 0));
-    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, codeSpans);
+    const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, codeFill, codeSpans);
     box.addChild(source);
     view.addChild(box);
-    if (frame) view.addChild(new Text(paint(theme, color, `╰${"─".repeat(width - 2)}╯`), 0, 0));
+    const bottom = frame ? `╰${"─".repeat(width - 2)}╯` : (railOpen ? "╰" : "─") + "─".repeat(width - 1);
+    view.addChild(new Text(paint(theme, color, bottom), 0, 0));
   } else view.addChild(source);
   const out = view.render(width);
   // A body inside `ReplyBody` sits one cell right of the row: the pointer's column has
@@ -694,7 +699,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   const chipShift = framed ? 1 + (frame ? 0 : RAIL_CHIP_SHIFT) : 0;
   const layout = { view, header, headerRow: runGap, spans, bodyTop, chipShift };
   component[LAYOUT] = layout;
-  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, codeSpanKey, railOpen, runGap, stepGap, body, out, layout, toggle };
+  component[CACHE] = { turn, width, line, label, lead, color, revision, framed, fill, codeFill, codeSpanKey, railOpen, runGap, stepGap, body, out, layout, toggle };
   installMouse(component);
   return withFolds(out, targets);
 }
