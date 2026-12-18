@@ -93,6 +93,7 @@ function readNotice(message: unknown): DelegateNotice | undefined {
 // Message framing and job folding are independent switches. A disabled frame
 // must not leave a second copy under the launching tool.
 export const noticeFrames = liveSlot("notice-frames", true);
+export const receiptPlacement = liveSlot<"launch" | "batch">("receipt-placement", "launch");
 
 // On /reload Pi rebuilds the chat *before* session_start. Remember only entries
 // Pi actually rendered, not arbitrary UI-only data found on the branch.
@@ -170,7 +171,7 @@ function anchorMap(): Map<string, DelegateNotice[]> {
   const state = registry.get();
   const store = turnStore.get();
   const on = turnOptions.get().collapseTurns !== "off" && noticeFrames.get();
-  const jobs = foldJobReceipts();
+  const jobs = receiptPlacement.get() === "launch" && foldJobReceipts();
   const revision = delegateRevision();
   const cached = anchors.get();
   if (cached && cached.revision === revision && cached.store === store && cached.on === on && cached.jobs === jobs) return cached.byCall;
@@ -312,9 +313,9 @@ function glyph(label: NoticeLabel, theme: ThemeLike): string {
  * the rest wait for the group to open.
  */
 export function noticeRows(
-  notices: readonly DelegateNotice[],
+  notices: readonly Pick<DelegateNotice, "key" | "view">[],
   theme: ThemeLike,
-  options: { width: number; pad: string; icons: boolean; onlyFailures: boolean },
+  options: { width: number; pad: string; icons: boolean; onlyFailures: boolean; expanded?: ReadonlySet<string> },
 ): NoticeRows {
   const rows: string[] = [];
   const spans: NoticeRows["spans"] = [];
@@ -325,7 +326,7 @@ export function noticeRows(
     const { view } = notice;
     const { label } = view;
     if (options.onlyFailures && label.tone !== "error") continue;
-    const open = opened.get().get(notice.key) === true;
+    const open = options.expanded?.has(notice.key) ?? opened.get().get(notice.key) === true;
     const from = rows.length;
     const icon = options.icons ? `${theme.fg(label.tone ?? "muted", TOOL_ICONS[view.icon ?? "subagent"]!)} ` : "";
     const words = [label.name ?? "", label.status ? theme.fg(label.tone ?? "muted", label.status) : ""].filter(Boolean).join(" ");

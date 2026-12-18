@@ -179,6 +179,15 @@ test("user message max width takes a fraction or a column count, and falls back 
   }
 });
 
+test("receipt batching and top rules are opt-in", () => {
+  for (const [receiptPlacement, userMessageTopRule] of [["batch", true], ["launch", false], ["other", "false"], [undefined, undefined]]) {
+    withSettings({ tidy: { receiptPlacement, userMessageTopRule } }, () => {
+      assert.equal(loadConfig().receiptPlacement, receiptPlacement === "batch" ? "batch" : "launch");
+      assert.equal(loadConfig().userMessageTopRule, userMessageTopRule === true);
+    });
+  }
+});
+
 test("a user message hugs its text unless userMessageFill is true", () => {
   for (const [value, expected] of [[undefined, false], [true, true], [false, false], ["yes", false]] as const) {
     withSettings({ tidy: { userMessageFill: value } }, () => assert.equal(loadConfig().userMessageFill, expected));

@@ -90,7 +90,18 @@ or `collapseTurns: "off"`. Only where the notice is drawn moves; the session and
 
 ### Extension receipts and messages
 
-Four finished tmux jobs show up as `tmux 4 completed` on the turn that started them, not four cards
+With `receiptPlacement: "batch"`, consecutive tmux and local subagent completions share one
+expandable line at arrival, even without a visible launch:
+
+```text
+▸ 30 subagents · 4 tmux jobs finished · 1 failed
+```
+
+Failures and cancellations are included in the totals. Open the line to see individual outcomes,
+failures first, then open an item for its output. A prompt, reply or unrelated message starts a new
+batch. This mode works with turn folding or tool grouping off and doesn't repeat outcomes at launch.
+
+By default (`receiptPlacement: "launch"`), four finished tmux jobs show up as `tmux 4 completed` on the turn that started them, not four cards
 after the reply. Open the turn and its group to find each receipt under its own call. Click the row to
 read the command, retained log path and captured output. Failures appear before the timings in the
 summary and keep a row under a closed group. Tidy never opens log files or polls tmux.
@@ -102,10 +113,10 @@ summary and keep a row under a closed group. Tidy never opens log files or polls
 | `intercom_message` | At arrival, in a single frame | Sender, working directory and message from `details`. Click or use Ctrl+O for the full body, replies, provenance and attachments. Remote senders are marked unverified |
 | `plan-todo-list`, `plan-complete`, `plan-source-closeout` | At arrival, in an expandable plan frame | The first two are messages; a source closeout is a UI-only entry. Hidden kickoff messages stay hidden |
 
-Receipts without a matching call stay where they arrived. This includes calls removed by compaction
+In launch mode, receipts without a matching call stay where they arrived. This includes calls removed by compaction
 and nested calls whose wrapper didn't save a structured result. Unmatched jobs in a batch remain visible
-even when other jobs move. Set `backgroundJobs: false`, `hideJobNotifications: false` or
-`collapseTurns: "off"` to keep tmux and subagent receipts in place. `frameMessages: false` leaves these
+even when other jobs move. Turning off turn folding disables launch placement. In either mode,
+set `backgroundJobs: false` or `hideJobNotifications: false` to show individual receipts. `frameMessages: false` leaves these
 messages and entries to their original renderers. None of this changes delivery, starts a turn or adds
 UI-only content to model context.
 
@@ -294,6 +305,7 @@ Markdown horizontal rules (`---`) inside user and assistant messages use hyphens
 | `userMessageStyle` | `"rail"` | Your messages' own style: `frame`, `rail` or `off`. Unset, it follows `style`: see [Styles](#styles) | Always |
 | `userMessageAlign` | `"left"` | `"left"`, `"center"` or `"right"`. Aligns the whole frame or rail and its top label, not each line of text. Multiline text keeps its left inset | With `userMessageFill` only the label moves. `userMessageStyle: "off"` ignores it |
 | `userMessageMaxWidth` | `"auto"` | The widest your message's text gets before it wraps, so its edges hug the narrower column: `"auto"` is the whole width, `0.7` is a fraction of it, `88` is a column count. Anything else falls back to `"auto"` | Any `userMessageStyle` but `off`. A label wider than the cap still widens the message to fit itself |
+| `userMessageTopRule` | `false` | Extend the top-right corner to the last column with `╌` in the user border color, without widening the frame | Compact `userMessageStyle: "frame"` with space on the right |
 | `userMessageFill` | `false` | Takes your message's edges to the whole width, like every other surface's, instead of hugging its text. The text still wraps at `userMessageMaxWidth` | Any `userMessageStyle` but `off` |
 | `userMessageLabel` | `""` | Text in the top edge, in the same accent as the model name. Set it to `"user"` for `user 14:06` with icons off. With icons on, the icon precedes the text | Any `userMessageStyle` but `off`. Use a single line without control characters or `─` |
 | `userMessageTime` | `true` | Shows when you sent a message (`14:06`, with the date when it is not from today). The final reply's border keeps its own time | Needs `icons` or `userMessageLabel`, and any `userMessageStyle` but `off` |
@@ -367,6 +379,7 @@ and yellow for extension notices.
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
 | `backgroundJobs` | `true` | A call that started a job shows the job's live state on its row and in the summary. A running job keeps its row while folded; a finished one folds away. The spinner turns once a second for a job's first 5 minutes, then stands still | Live status needs pi-processes and `groupTools`; a tool in `alwaysShowTools` has no group row. Also enables placement of [passive receipts](#extension-receipts-and-messages) |
+| `receiptPlacement` | `"launch"` | Put [tmux and local subagent receipts](#extension-receipts-and-messages) under their launch, or choose `"batch"` for one expandable line per burst at arrival | Needs `frameMessages`, `backgroundJobs` and `hideJobNotifications` |
 | `hideJobNotifications` | `true` | Stops drawing a job's notifications (`[process] "ticker" matched stdout: READY`) once its row shows them. What the row cannot hold — the matched log line — lands on a row under the job inside its group, and a folded turn counts them (`· 2 matched`). The model still receives every message | Needs `backgroundJobs`; pi-processes also needs `groupTools`. A notification whose job has no row yet (another session, before a `/reload` re-renders it, pi-processes not loaded) keeps its own block, so nothing is lost |
 
 ### Other

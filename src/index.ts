@@ -20,7 +20,7 @@ import { patchContainerBoxes, patchMessageBoxes, patchToolBoxFrames } from "./fr
 import { collapsedResultBudget, shrinkResultPreview } from "./tools/result-preview.ts";
 import { noteHostRecord, resetHostRecords } from "./tools/nested-calls.ts";
 import { installNoticeChat } from "./messages/notice-chat.ts";
-import { noteDelegateNotice, resetDelegateNotices } from "./turns/delegate-notices.ts";
+import { noteDelegateNotice, receiptPlacement, resetDelegateNotices } from "./turns/delegate-notices.ts";
 import { installSkillPrompts } from "./messages/skill-prompt.ts";
 import { connectTurns, restoreBranchTurns, toggleTurn } from "./turns/turn-lifecycle.ts";
 import { codeBlocksAvailable } from "./turns/turn-view.ts";
@@ -318,6 +318,7 @@ function warnUnavailableRenderers(pi: ExtensionAPI, features: string[]): void {
 
 function applyBaseConfig(config: TidyConfig): void {
   liveTidyConfig.set(config);
+  receiptPlacement.set(config.receiptPlacement);
   turnOptions.set({
     collapseTurns: config.collapseTurns,
     frameFinalReply: config.finalReplyStyle !== "off",
@@ -373,6 +374,7 @@ function applyPatchConfig(config: TidyConfig, pi: ExtensionAPI): void {
       userAlign: config.userMessageAlign,
       userMaxWidth: config.userMessageMaxWidth,
       userFill: config.userMessageFill,
+      userTopRule: config.userMessageTopRule,
       userLabel: config.userMessageLabel,
       userTime: config.userMessageTime,
       timeFormat: config.messageTimeFormat,

@@ -343,3 +343,102 @@ test("a folded call without its summary cannot absorb a failure", () => {
   chat.removeChild(chat.children[1]!);
   assert.match(draw(), /job1 failed/);
 });
+
+const batches = { receiptPlacement: "batch" };
+const burst = [
+  receipt(1), batch(...Array.from({ length: 30 }, (_, i) => item(i + 1, i === 2 ? "cancelled" : "completed"))),
+  receipt(2), batch(item(1)), receipt(3, 7), receipt(4), receipt(4),
+];
+
+for (const replay of [false, true]) test(`mixed arrivals share one row, including orphans and duplicates (${replay ? "replay" : "live"})`, () => {
+  const { add, draw, restore, branch } = session([tmux(1), worker(1)], replay ? burst : [], batches);
+  if (!replay) burst.forEach(add);
+  const expected = "▸ 30 subagents · 4 tmux jobs finished · 1 failed · 1 cancelled";
+  const folded = draw();
+  assert.equal(folded.split("\n").at(-1), expected);
+  assert.doesNotMatch(folded, /tmux 1 completed|sub-agents 1 completed|worker-|job1/);
+  if (replay) {
+    restore(branch);
+    assert.equal(draw(), folded);
+  }
+  turnStore.get().byTool.get("call0")!.open = true;
+  const open = draw();
+  assert.doesNotMatch(open, /job1|worker-/);
+  assert.equal(open.split("\n").filter(l => l.includes("finished")).length, 1);
+  assert.match(draw(26).split("\n").at(-1)!, /1 failed/);
+});
+
+test("a batch grows while open; nested mouse and fold targets reveal individual output", () => {
+  const { chat, draw, add } = session([], [], { ...batches, groupTools: false, collapseTurns: "off" });
+  const before = draw().split("\n").length;
+  burst.forEach(add);
+  const rows = draw().split("\n");
+  assert.equal(rows.length, before + 1);
+  const click = (y: number) => assert.ok(chat.handleMouse({ type: "click", button: "left", x: 4, y, width: 110,
+    height: draw().split("\n").length } as any)?.handled);
+  click(before);
+  add(receipt(5));
+  const list = draw().split("\n").slice(before);
+  assert.equal(list.length, 36);
+  assert.match(list[0]!, /▾ 30 subagents · 5 tmux jobs/);
+  assert.match(list[1]!, /job3 failed · exit 7/);
+  click(before + 1);
+  assert.match(draw(), /output-3/);
+  assert.ok(draw().includes(jobId(3)));
+  const owner = chat.children.at(-burst.length - 1)!;
+  const lines = owner.render(110);
+  const folds = foldsOn(lines, owner);
+  assert.equal(folds.length, 36);
+  const sub = folds.find(f => visibleText(lines[f.row]!).includes("worker-2 completed"))!;
+  assert.equal(sub.parent, folds[0]!.key);
+  sub.toggle();
+  assert.match(draw(), /result-2[\s\S]*Full output: \/tmp\/output-2/);
+  folds[0]!.toggle();
+  assert.equal(draw().split("\n").length, before + 1);
+});
+
+test("batch boundaries follow chat order including streaming splices, prompts and unsupported entries", () => {
+  const { add, draw, chat, host, restore } = session([], [], batches);
+  add(receipt(1));
+  host.streamingComponent = new Text("streaming reply", 0, 0);
+  chat.addChild(host.streamingComponent);
+  add(batch(item(1)));
+  add(receipt(2));
+  host.streamingComponent = undefined;
+  add({ role: "user", content: "separator", timestamp: 5000 });
+  add(receipt(3));
+  add(batch({ ...item(3), eventId: "drift" }));
+  add(receipt(4));
+  assert.match(draw(), /1 subagent · 1 tmux job finished\nstreaming reply\n▸ 1 tmux job finished[\s\S]*separator[\s\S]*1 tmux job finished\n\nnative entry\n▸ 1 tmux job finished/);
+  restore([]);
+  chat.clear();
+  add(batch(item(8)));
+  assert.equal(draw(), "▸ 1 subagent finished");
+});
+
+test("disabled receipt switches bypass batch rendering", () => {
+  for (const key of ["enabled", "frameMessages", "backgroundJobs", "hideJobNotifications"]) {
+    const { draw } = session([], [receipt(1), batch(item(1))], { ...batches, [key]: false });
+    const output = draw();
+    assert.doesNotMatch(output, /finished/);
+    assert.match(output, /native tmux-job|job1 completed/);
+    assert.match(output, /native entry|worker-1 completed/);
+  }
+});
+
+test("batch placement switches live without stale claims, and Ctrl+O follows the host", () => {
+  const { draw, chat } = session([tmux(1)], [receipt(1)]);
+  const original = draw();
+  assert.match(original, /tmux 1 completed/);
+  const { pi } = harness();
+  pi.registerMarkdownTransformer = () => {};
+  loadTidy(tidy, pi, { icons: false, style: "frame", groupOpen: true, ...batches });
+  assert.match(draw(), /▸ 1 tmux job finished/);
+  const owner = chat.children.at(-1) as any;
+  owner.setExpanded(true);
+  assert.match(draw(), /job1 completed/);
+  owner.setExpanded(false);
+  assert.doesNotMatch(draw(), /job1 completed/);
+  loadTidy(tidy, pi, { icons: false, style: "frame", groupOpen: true });
+  assert.equal(draw(), original);
+});
