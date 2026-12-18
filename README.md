@@ -88,6 +88,27 @@ after a later prompt. tidy hangs it under the `acp_delegate` call that launched 
 arrived when nothing can own it: no launching call recorded, runs launched in different turns, a turn compacted away,
 or `collapseTurns: "off"`. Only where the notice is drawn moves; the session and what the model reads are unchanged.
 
+### Extension receipts and messages
+
+Four finished tmux jobs show up as `tmux 4 completed` on the turn that started them, not four cards
+after the reply. Open the turn and its group to find each receipt under its own call. Click the row to
+read the command, retained log path and captured output. Failures appear before the timings in the
+summary and keep a row under a closed group. Tidy never opens log files or polls tmux.
+
+| Source | Where it appears | What Tidy matches |
+| --- | --- | --- |
+| `tmux-job-completion` message | Under the successful `tmux run` | The full `details.job.id` on the result, `details.eventId` (`tmux-job:<id>:completion`) and the receipt's first line must agree |
+| `subagent-completion` UI entry | Each job under its background launch or explicit resume | v1 `data.jobs[]` by event ID, job ID and run token. A launch without a token must match unambiguously. Waiting for a job doesn't launch it |
+| `intercom_message` | At arrival, in a single frame | Sender, working directory and message from `details`. Click or use Ctrl+O for the full body, replies, provenance and attachments. Remote senders are marked unverified |
+| `plan-todo-list`, `plan-complete`, `plan-source-closeout` | At arrival, in an expandable plan frame | The first two are messages; a source closeout is a UI-only entry. Hidden kickoff messages stay hidden |
+
+Receipts without a matching call stay where they arrived. This includes calls removed by compaction
+and nested calls whose wrapper didn't save a structured result. Unmatched jobs in a batch remain visible
+even when other jobs move. Set `backgroundJobs: false`, `hideJobNotifications: false` or
+`collapseTurns: "off"` to keep tmux and subagent receipts in place. `frameMessages: false` leaves these
+messages and entries to their original renderers. None of this changes delivery, starts a turn or adds
+UI-only content to model context.
+
 `took` is wall time. `LLM` is the main agent's model requests, including response wait. `tools` is
 the union of top-level tool intervals (codemode and MCP waits included, parallel and nested calls
 not counted twice). Retries and overlap mean the parts need not sum to the total; missing historical
@@ -294,7 +315,7 @@ See [Turn folding](#turn-folding) for what a fold keeps and how to open it.
 
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
-| `frameMessages` | `true` | Draws compaction, branch and custom messages, and your own `!` / `!!` commands, in `style` | A custom message drawn by another extension's own renderer keeps its rows inside the frame and loses its fill (see below). Intercom already draws a frame, so its inline messages keep their own layout. Does not affect your messages, the final reply or tool boxes: their styles are their own keys |
+| `frameMessages` | `true` | Draws compaction, branch and custom messages, and your own `!` / `!!` commands, in `style` | A custom message drawn by another extension's own renderer keeps its rows inside the frame and loses its fill (see below). Recognized [extension receipts and messages](#extension-receipts-and-messages) use Tidy frames. Unknown Intercom formats keep their own frame. Does not affect your messages, the final reply or tool boxes: their styles are their own keys |
 | `messageBorderColors` | `{ "assistant": "border", "user": "border", "compaction": "customMessageLabel", "branch": "mdCode", "custom": "warning" }` | Border color per message kind, merged over the defaults | A `/skill` invocation is a user message and takes `user`; a `skill` key is no longer read. `assistant` colors the final reply's edges, its code blocks' rules and an opened run's line (the model's name in the top edge stays `accent`), and needs `finalReplyStyle` or `collapseTurns`. `user` colors every edge of your message, whatever its style, and your `!` commands. The rest need `frameMessages` |
 
 ### Tool folding
@@ -345,8 +366,8 @@ and yellow for extension notices.
 
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
-| `backgroundJobs` | `true` | A call that started a job shows the job's live state on its row and in the summary. A running job keeps its row while folded; a finished one folds away. The spinner turns once a second for a job's first 5 minutes, then stands still | Needs pi-processes and `groupTools`: the state lives on a group's row, so a tool in `alwaysShowTools` has none to show it on |
-| `hideJobNotifications` | `true` | Stops drawing a job's notifications (`[process] "ticker" matched stdout: READY`) once its row shows them. What the row cannot hold — the matched log line — lands on a row under the job inside its group, and a folded turn counts them (`· 2 matched`). The model still receives every message | Needs `backgroundJobs` and `groupTools`. A notification whose job has no row yet (another session, before a `/reload` re-renders it, pi-processes not loaded) keeps its own block, so nothing is lost |
+| `backgroundJobs` | `true` | A call that started a job shows the job's live state on its row and in the summary. A running job keeps its row while folded; a finished one folds away. The spinner turns once a second for a job's first 5 minutes, then stands still | Live status needs pi-processes and `groupTools`; a tool in `alwaysShowTools` has no group row. Also enables placement of [passive receipts](#extension-receipts-and-messages) |
+| `hideJobNotifications` | `true` | Stops drawing a job's notifications (`[process] "ticker" matched stdout: READY`) once its row shows them. What the row cannot hold — the matched log line — lands on a row under the job inside its group, and a folded turn counts them (`· 2 matched`). The model still receives every message | Needs `backgroundJobs`; pi-processes also needs `groupTools`. A notification whose job has no row yet (another session, before a `/reload` re-renders it, pi-processes not loaded) keeps its own block, so nothing is lost |
 
 ### Other
 
@@ -382,10 +403,14 @@ of it shows until a click, and the type's own `(ctrl+o to expand)` is gone. The
 label comes from `details` — `runs[].agent` and `runs[].status` for a completion
 notice, `event.agent` and `event.type` for a control notice, and the same fields
 on the eleven other types wherever they exist, so a notice that names nobody is
-still drawn, with the glyph alone. Session *entries* (pi-subagents' `reply sent
-to …`) are not covered: they render through `CustomEntryComponent`, which pi does
-not export, and the entry renderer registry answers whichever extension
-registered first.
+still drawn, with the glyph alone.
+
+Session *entries* use a separate rendering path. Tidy decorates only the recognized entries Pi actually
+inserts into chat, without registering a competing renderer. Other entries (including pi-subagents'
+`reply sent to …`) keep their renderer. To support another extension, distinguish a visible custom
+message from a UI-only entry, validate its structured payload, and supply a label and body. Only move
+a receipt when a stable identifier connects it to a successful launch on this branch. Unknown formats
+must keep their original content; never match by nearby text or a shortened job ID.
 
 `!` bash-mode runs are framed as the user's
 rather than as a tool's: the agent's bash box changes color with its state,

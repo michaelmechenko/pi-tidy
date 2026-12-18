@@ -1,4 +1,5 @@
 import type { HeaderStyle } from "../draw/frame-draw.ts";
+import { ReceiptLaunches } from "../messages/job-receipts.ts";
 import { liveSlot } from "../live.ts";
 import { nestedBreakdown, type BreakdownEntry } from "../tools/tool-groups.ts";
 import { nestedCallFailed, nestedCallIds, nestedCallsOf } from "../tools/nested-calls.ts";
@@ -138,6 +139,7 @@ export class TurnStore {
   byTool = new Map<string, Turn>();
   /** A nested call's id → the call that ran it: the call that stands in for it on screen. */
   parentOf = new Map<string, string>();
+  launches = new ReceiptLaunches();
   current?: Turn;
   private toolStarts = new Map<string, number>();
   private toolIntervals: [number, number][] = [];
@@ -185,7 +187,7 @@ export class TurnStore {
     add(turn, key, message);
     this.byMessage.set(key, turn);
     if (message.role === "toolResult" && message.toolCallId) this.byTool.set(message.toolCallId, turn);
-    this.noteNested(message);
+    this.noteResult(message, turn);
     if (message.role === "assistant") for (const block of message.content ?? []) {
       if (block.type === "toolCall") this.byTool.set(block.id, turn);
     }
@@ -309,14 +311,19 @@ export class TurnStore {
     this.pendingStepKey = undefined;
     return { keys: [...turn.messages.keys()], startedAt: turn.startedAt!, endedAt: now, outcome: turn.outcome, toolMs: turn.toolMs };
   }
-  private noteNested(message: TurnMessage): void {
+  private noteResult(message: TurnMessage, turn: Turn): void {
     if (message.role !== "toolResult" || !message.toolCallId) return;
     for (const id of nestedCallIds(message)) this.parentOf.set(id, message.toolCallId);
+    if (!message.isError) {
+      const tool = turn.tools.get(message.toolCallId);
+      this.launches.note(message.toolCallId, tool?.name, tool?.args, message.details, message.timestamp);
+    }
   }
   restore(entries: readonly any[]): void {
     this.byMessage.clear();
     this.byTool.clear();
     this.parentOf.clear();
+    this.launches = new ReceiptLaunches();
     this.current = undefined;
     this.pendingLlmAt = undefined;
     let legacy: Turn | undefined;
@@ -325,10 +332,10 @@ export class TurnStore {
         const message = entry.message as TurnMessage;
         const key = messageKey(message);
         if (!key) continue;
-        this.noteNested(message);
         if (!legacy || message.role === "user") legacy = newTurn();
         legacy.outcome = "unknown";
         add(legacy, key, message);
+        this.noteResult(message, legacy);
         finishText(legacy);
         this.byMessage.set(key, legacy);
         for (const id of legacy.tools.keys()) this.byTool.set(id, legacy);

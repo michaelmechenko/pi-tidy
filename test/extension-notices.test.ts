@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { getMarkdownTheme, initTheme, InteractiveMode, ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
+import { Container, Text, visibleWidth } from "@earendil-works/pi-tui";
+import { foldsOn } from "../src/fold-targets.ts";
+import { claimNotices, noteDelegateNotice, resetDelegateNotices } from "../src/turns/delegate-notices.ts";
+import { visibleText } from "../src/draw/frame-draw.ts";
+import tidy from "../src/index.ts";
+import { TurnStore, turnStore } from "../src/turns/turn-state.ts";
+import { harness, loadTidy } from "./renderer-harness.ts";
+
+initTheme("dark");
+const jobId = (i: number) => `1730000000000-1234-job${i}`;
+const tmux = (i: number) => ({ name: "tmux", args: { action: "run", command: `echo ${i}` }, details: { job: { id: jobId(i), state: "running" } } });
+function receipt(i: number, exit = 0) {
+  const status = exit ? "failed" : "completed";
+  return { role: "custom", customType: "tmux-job-completion", display: true, timestamp: 3000 + i,
+    details: { eventId: `tmux-job:${jobId(i)}:completion` },
+    content: `Tmux job ${jobId(i)} ${status} with exit ${exit}.\nCommand: echo ${i}\nRetained log: /tmp/log\n\noutput-${i}` };
+}
+
+type Call = { name: string; args: object; details: object; isError?: boolean };
+/** Real Pi chat insertion, including idle messages that do not pass through extension hooks. */
+function session(calls: Call[], replay: any[] = [], config: object = {}) {
+  const { pi, handlers } = harness();
+  pi.registerMarkdownTransformer = () => {};
+  loadTidy(tidy, pi, { icons: false, style: "frame", groupOpen: true, collapseTurns: "afterRun", ...config });
+  const chat = new Container();
+  const host: any = Object.setPrototypeOf({
+    chatContainer: chat, toolOutputExpanded: false, hideThinkingBlock: true,
+    getMarkdownThemeWithSettings: getMarkdownTheme, getMarkdownTransformers: () => [],
+    getUserMessageText: (m: any) => m.content,
+    session: { extensionRunner: {
+      getMessageRenderer: (type: string) => type === "tmux-job-completion" ? (m: any) => new Text(`native ${m.details.eventId}`, 0, 0) : undefined,
+      getEntryRenderer: () => () => new Text("native entry", 0, 0),
+    } },
+  }, InteractiveMode.prototype);
+  const user = { role: "user", timestamp: 1000, content: "go" };
+  const launch = { role: "assistant", timestamp: 1100, provider: "p", model: "m", stopReason: "toolUse",
+    content: calls.map((c, i) => ({ type: "toolCall", name: c.name, id: `call${i}`, arguments: c.args })) };
+  const results = calls.map((c, i) => ({ role: "toolResult", toolCallId: `call${i}`, toolName: c.name,
+    details: c.details, isError: c.isError ?? false, timestamp: 1200 + i, content: [{ type: "text", text: "started" }] }));
+  const reply = { ...launch, timestamp: 1300, stopReason: "stop", content: [{ type: "text", text: "Running." }] };
+  const branch = [...[user, launch, ...results, reply].map(message => ({ type: "message", message })),
+    ...replay.map(m => m.type === "custom" ? m : { ...m, type: "custom_message", timestamp: new Date(m.timestamp).toISOString() })];
+  const restore = (entries: any[]) => {
+    for (const h of handlers.get("session_tree") ?? []) h({}, { sessionManager: { getBranch: () => entries } });
+  };
+  restore(branch);
+  host.addMessageToChat(user);
+  host.addMessageToChat(launch);
+  const tools = results.map((result, i) => {
+    const tool = new ToolExecutionComponent(result.toolName, result.toolCallId, calls[i]!.args, {}, undefined, { requestRender() {} } as any, "/tmp");
+    tool.setArgsComplete();
+    tool.markExecutionStarted();
+    tool.updateResult({ ...result, durationMs: 10 } as any, false);
+    chat.addChild(tool);
+    return tool;
+  });
+  host.addMessageToChat(reply);
+  const add = (m: any) => m.type === "custom" ? host.addCustomEntryToChat(m) : host.addMessageToChat(m);
+  replay.forEach(add);
+  const draw = (width = 110) => chat.render(width).map(line => {
+    assert.ok(visibleWidth(line) <= width, visibleText(line));
+    return visibleText(line).trimEnd();
+  }).join("\n");
+  return { add, chat, draw, host, tools, restore, branch, turn: turnStore.get().byTool.get("call0")! };
+}
+
+for (const replay of [false, true]) test(`four tmux receipts belong to their folded turn on first ${replay ? "replay" : "idle"} paint`, () => {
+  const ids = [1, 2, 3, 4];
+  const receipts = ids.map(i => receipt(i));
+  const { add, draw, turn } = session(ids.map(tmux), replay ? receipts : []);
+  if (!replay) {
+    draw(); // the settled summary is already cached
+    receipts.forEach(add);
+  }
+  const folded = draw();
+  assert.equal(folded.split("Running.").at(-1)!.match(/native tmux-job/g)?.length ?? 0, 0, folded);
+  assert.match(folded, /tmux 4 completed/);
+  turn.open = true;
+  const open = draw();
+  for (const i of ids) assert.equal(open.split(`job${i} completed`).length, 2, open);
+  assert.doesNotMatch(open.split("Running.").at(-1)!, /job\d/);
+});
+
+test("a delayed failure stays prominent on the earlier turn, not under a later prompt", () => {
+  const { add, draw, turn } = session([tmux(1)]);
+  add({ role: "user", content: "meanwhile", timestamp: 2000 });
+  add(receipt(1, 7));
+  assert.match(draw(), /1 tmux failed.*LLM/s);
+  turn.open = true;
+  const open = draw();
+  assert.match(open, /job1 failed · exit 7[\s\S]*meanwhile/);
+  assert.doesNotMatch(open.split("meanwhile").at(-1)!, /job1/);
+});
+
+const closeout = { type: "custom", customType: "plan-source-closeout", data: { planId: "p", text: "Plan complete: shipped\n\nVerification: tests passed\nNext steps: review" } };
+
+test("Pi inserts a source closeout before a streaming reply; other entries stay native", () => {
+  const { chat, host, add, draw } = session([]);
+  host.streamingComponent = new Text("streaming reply", 0, 0);
+  chat.addChild(host.streamingComponent);
+  add(closeout);
+  assert.match(draw(), /Plan complete[\s\S]*shipped[\s\S]*streaming reply/);
+  const entry = chat.children.at(-2) as any;
+  assert.equal(entry.entry, closeout);
+  assert.ok(entry.handleMouse({ type: "click", button: "left", y: 1 })?.handled);
+  assert.match(draw(), /Next steps: review/);
+  add({ type: "custom", customType: "unrelated", data: closeout.data });
+  assert.match(draw(), /native entry/);
+  host.session.extensionRunner.getEntryRenderer = () => undefined;
+  const before = draw();
+  add(closeout);
+  assert.equal(draw(), before, "no renderer means no new card");
+});
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const worker = (...jobs: number[]) => ({ name: "subagent", args: { background: true }, details: { jobs: jobs.map(n => ({ jobId: uuid(n) })) } });
+function item(n: number, state = "completed", run = n) {
+  const jobId = uuid(n), runToken = uuid(100 + run);
+  return { jobId, runToken, eventId: `subagent:${jobId}:${runToken}:${state}`, agent: `worker-${run}`, model: "test-model", state,
+    result: `result-${run}`, artifactPath: `/tmp/output-${run}` };
+}
+function batch(...jobs: object[]) {
+  return { type: "custom", customType: "subagent-completion", timestamp: new Date(3000).toISOString(), data: { version: 1, jobs } };
+}
+
+test("a mixed subagent entry splits by job and leaves the orphan at arrival", () => {
+  const { add, draw, turn, tools, chat } = session([worker(1, 2), worker(3)]);
+  const receipt = batch(item(1), item(2, "failed"), item(3), item(4));
+  const original = structuredClone(receipt);
+  add(receipt);
+  assert.match(draw(), /1 sub-agent failed.*sub-agents 2 completed/);
+  turn.open = true;
+  const [before, after] = draw().split("Running.");
+  assert.match(before!, /worker-1 completed[\s\S]*worker-2 failed[\s\S]*worker-3 completed/);
+  assert.doesNotMatch(after!, /worker-[123]/);
+  assert.match(after!, /worker-4 completed/);
+  chat.removeChild(tools[0]!);
+  const orphan = chat.children.at(-1) as any;
+  orphan.setExpanded(true);
+  const tail = draw().split("Running.").at(-1)!;
+  assert.match(tail, /result-1[\s\S]*result-2[\s\S]*result-4/);
+  assert.doesNotMatch(tail, /result-3/);
+  assert.deepEqual(receipt, original);
+});
+
+test("a resumed job matches its run token, never wait or peek; duplicates leave no spacer", () => {
+  const jobId = uuid(1);
+  const send = { name: "subagent", args: { action: "send", jobId }, details: { jobId, runToken: item(1, "completed", 2).runToken } };
+  const wait = { name: "subagent", args: { action: "wait", jobId }, details: { jobs: [item(1)] } };
+  const first = { ...batch(item(1)), timestamp: new Date(1200).toISOString() };
+  const resumed = batch(item(1, "completed", 2));
+  const { add, chat, turn, draw, tools } = session([worker(1), send, wait], [first, resumed]);
+  const folded = draw();
+  assert.match(folded, /sub-agents 2 completed/);
+  add(resumed);
+  assert.equal(draw(), folded);
+  turn.open = true;
+  draw();
+  assert.match(tools[0]!.render(100).join(" "), /worker-1/);
+  assert.match(tools[1]!.render(100).join(" "), /worker-2/);
+  assert.doesNotMatch(tools[2]!.render(100).join(" "), /worker-/);
+  assert.deepEqual(chat.children.at(-1)!.render(100), []);
+  add(batch(item(1, "failed", 3)));
+  assert.match(draw().split("Running.").at(-1)!, /worker-3 failed/);
+});
+
+test("ambiguous runs and unknown receipt formats never disappear", () => {
+  const { add, draw } = session([worker(1)]);
+  add(batch(item(1), item(1, "completed", 2)));
+  assert.match(draw(), /2 background runs/);
+  assert.doesNotMatch(draw(), /sub-agents 2 completed/);
+  add(batch({ ...item(1), eventId: "wrong" }));
+  assert.match(draw(), /native entry/);
+});
+
+function intercom(remote = false) {
+  return { role: "custom", customType: "intercom_message", display: true, content: "fallback",
+    details: {
+      from: { id: "session", name: "peer", cwd: "/work" },
+      message: {
+        id: "message-id", replyTo: "request-id", expectsReply: true,
+        ...(remote ? { crossMachine: { origin: { name: "sender", machine: "laptop" } } } : {}),
+        provenance: { type: "extension_outbox", extensionName: "review" },
+        content: { text: "Please review.", attachments: [{ name: "a.txt", content: "contents" }] },
+      },
+      bodyText: "Please review.\n\n---\nAttachment: a.txt\ncontents",
+      replyCommand: "intercom({ ... })",
+    } };
+}
+
+test("Intercom uses one frame at arrival, with trust and reply metadata and local/global expansion", () => {
+  const { host, chat, add, draw } = session([]);
+  host.session.extensionRunner.getMessageRenderer = () => () => new Text("native frame", 0, 0);
+  add(intercom(true));
+  const preview = draw().split("Running.").at(-1)!;
+  assert.match(preview, /unverified cross-machine · From sender@laptop \(\/work\)/);
+  assert.match(preview, /reply requested · 1 attachment/);
+  assert.match(preview, /Please review/);
+  assert.equal(preview.split("╭").length, 2, preview);
+  assert.doesNotMatch(preview, /native frame|contents/);
+  const card = chat.children.at(-1) as any;
+  assert.ok(card.handleMouse({ type: "click", button: "left", y: 1 })?.handled);
+  const full = draw();
+  assert.equal(full.split("Attachment: a.txt").length, 2);
+  for (const text of ["contents", "message-id", "request-id", "Via extension: review", "To send a new message: intercom"]) assert.ok(full.includes(text), full);
+  card.setExpanded(true);
+  assert.equal(draw(), full);
+  card.setExpanded(false);
+  assert.doesNotMatch(draw(), /contents/);
+  add(intercom());
+  assert.match(draw(), /From peer \(\/work\)/);
+  (chat.children.at(-1) as any).setExpanded(true);
+  assert.match(draw(), /To reply: intercom/);
+  add({ ...intercom(), details: { unknown: true } });
+  assert.match(draw(), /native frame/);
+});
+
+test("plan messages stay chronological, with verification on expansion and no hidden kickoff", () => {
+  const { add, draw, chat } = session([tmux(1)]);
+  const message = { role: "custom", display: true };
+  add({ ...message, customType: "plan-todo-list", content: "## Current plan\n\nReview code" });
+  add({ ...message, customType: "plan-execution-kickoff", content: "hidden kickoff", display: false });
+  add({ ...message, customType: "plan-complete", content: "## Plan complete\n\nShipped\n\nVerification:\n- Test passed" });
+  const preview = draw();
+  assert.match(preview, /Running\.[\s\S]*Current plan[\s\S]*Review code[\s\S]*Plan complete[\s\S]*Shipped/);
+  assert.doesNotMatch(preview, /Test passed|hidden kickoff|plan-complete|plan-todo-list/);
+  (chat.children.at(-1) as any).setExpanded(true);
+  assert.match(draw(), /Test passed/);
+});
+
+test("disabled features keep receipts in place, and Tidy off restores native renderers", () => {
+  for (const options of [{ collapseTurns: "off" }, { backgroundJobs: false }, { hideJobNotifications: false },
+    { frameMessages: false }, { enabled: false }]) {
+    const { draw } = session([tmux(1), worker(1)], [receipt(1), batch(item(1))], options);
+    const [head, tail] = draw().split("Running.");
+    assert.doesNotMatch(head!, /tmux 1 completed|sub-agents 1 completed/);
+    if ("enabled" in options || "frameMessages" in options) {
+      assert.match(tail!, /native tmux-job/);
+      assert.match(tail!, /native entry/);
+    } else {
+      assert.match(tail!, /job1 completed/);
+      assert.match(tail!, /worker-1 completed/);
+    }
+  }
+});
+
+test("failed starts, non-launches, ambiguous jobs and mismatched event IDs stay visible", () => {
+  for (const calls of [[{ ...tmux(1), isError: true }], [{ ...tmux(1), args: { action: "peek" } }], [tmux(1), tmux(1)]]) {
+    const { draw } = session(calls, [receipt(1)]);
+    assert.match(draw().split("Running.").at(-1)!, /job1 completed/);
+  }
+  const stale = { ...receipt(2), details: receipt(1).details };
+  const { draw } = session([tmux(1)], [stale, { ...receipt(1), display: false }]);
+  assert.match(draw(), /native tmux-job/);
+  assert.doesNotMatch(draw(), /tmux 1 completed/);
+});
+
+test("a duplicate receipt is drawn once, compaction releases its claim, switching branches resets owners", () => {
+  const { chat, draw, tools, add, restore, branch } = session([tmux(1)]);
+  add(receipt(1));
+  add(receipt(1));
+  const folded = draw();
+  assert.match(folded, /tmux 1 completed/);
+  assert.doesNotMatch(folded, /job1 completed/);
+  chat.removeChild(tools[0]!);
+  assert.match(draw(), /job1 completed/);
+  restore([]);
+  assert.equal(turnStore.get().byTool.size, 0);
+  restore(branch);
+  assert.equal(claimNotices("call0").length, 0);
+});
+
+test("a failure stays under a closed group; mouse and keyboard folds reveal sanitized output", () => {
+  const { chat, tools, turn, draw, add } = session([tmux(5), tmux(6)], [], { groupOpen: false });
+  const failed = receipt(5, 1);
+  failed.content += "\n\x1b[2J\x1b]0;title\x07\u202eend";
+  add(failed);
+  add(receipt(6));
+  turn.open = true;
+  const lines = draw().split("\n");
+  const y = lines.findIndex(line => line.includes("job5 failed"));
+  assert.ok(y >= 0, lines.join("\n"));
+  assert.doesNotMatch(lines.join("\n"), /job6 completed/);
+  assert.ok(chat.handleMouse({ type: "click", button: "left", x: 6, y, width: 110, height: lines.length } as any)?.handled);
+  const opened = draw();
+  assert.match(opened, /Command: echo 5/);
+  assert.match(opened, /Retained log: \/tmp\/log/);
+  assert.match(opened, /output-5/);
+  assert.doesNotMatch(chat.render(110).join(""), /\x1b\[2J|\x1b\]0;title|\u202e/);
+  const tool = tools[0]!;
+  const rows = tool.render(110);
+  const fold = foldsOn(rows, tool).find(f => visibleText(rows[f.row]!).includes("job5 failed"));
+  assert.ok(fold);
+  fold.toggle();
+  assert.doesNotMatch(draw(), /output-5/);
+});
+
+test("late nested results need structured launch evidence, not output text", () => {
+  session([]);
+  const store = new TurnStore();
+  turnStore.set(store);
+  store.begin();
+  store.note({ role: "assistant", timestamp: 1, content: [{ type: "toolCall", id: "outer", name: "codemode", arguments: {} }] });
+  resetDelegateNotices();
+  noteDelegateNotice(receipt(1));
+  const inner = { id: "inner", name: "tmux", args: tmux(1).args, status: "ok", output: jobId(1) };
+  const result = { role: "toolResult", toolName: "codemode", toolCallId: "outer", timestamp: 2 };
+  store.note({ ...result, details: { calls: [inner] } });
+  assert.equal(claimNotices("outer").length, 0);
+  store.note({ ...result, details: { calls: [{ ...inner, result: { details: tmux(1).details } }] } });
+  assert.equal(claimNotices("outer").length, 1);
+});
+
+test("narrow frames and rails keep the full report reachable without overrunning", () => {
+  for (const icons of [true, false]) {
+    const { add, draw, chat } = session([], [], { icons, style: icons ? "rail" : "frame" });
+    add(intercom(true));
+    add(receipt(1));
+    add(batch(item(1, "cancelled")));
+    add(closeout);
+    for (const row of chat.children.slice(-4)) (row as any).setExpanded(true);
+    for (const width of [20, 33, 52]) draw(width);
+    assert.match(draw(52), /unverified cross-machine/);
+    const plan = chat.children.at(-1)!;
+    foldsOn(plan.render(52), plan)[0]!.toggle();
+    assert.doesNotMatch(draw(52), /Next steps/);
+  }
+});
+
+test("reload can rebuild chat before session_start resets branch state", () => {
+  const entry = batch(item(8));
+  const { restore, branch, draw } = session([worker(8)], [entry]);
+  restore(branch);
+  assert.match(draw(), /sub-agents 1 completed/);
+  assert.doesNotMatch(draw(), /worker-8/);
+});
+
+test("a folded call without its summary cannot absorb a failure", () => {
+  const { chat, draw } = session([tmux(1)], [receipt(1, 2)]);
+  chat.removeChild(chat.children[1]!);
+  assert.match(draw(), /job1 failed/);
+});

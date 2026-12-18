@@ -9,7 +9,8 @@
  * and most carry structured `details`, so the label and the body can come from
  * there instead and the frame stays Tidy's.
  *
- * Two extensions send notices Tidy draws, each a row of `SOURCES` below:
+ * In-place Intercom and plan messages use inlineNotice; job-receipts.ts
+ * handles linkable jobs. Two sub-agent formats also use SOURCES below:
  *
  * - pi-subagents names its notices `subagent…`; `subagent-notify`'s
  *   `details.runs` is documented (its `docs/extension-api.md`, "Host session
@@ -22,11 +23,13 @@
  *   agent and the tool call that launched it (see delegate-notices.ts).
  */
 
+import { stripVTControlCharacters } from "node:util";
+
 export type NoticeTone = "success" | "error" | "warning";
 
 /** The label a notice wears in its frame. Both halves are optional. */
 export interface NoticeLabel {
-  /** Who the notice is about: a subagent's name, when the message carries one. */
+  /** Subject of the notice, such as a subagent or sender. */
   name?: string;
   /** What happened, in the plugin's own words. */
   status?: string;
@@ -34,7 +37,19 @@ export interface NoticeLabel {
   tone?: NoticeTone;
 }
 
-interface NoticeMessage {
+/** Text owned by Tidy, never terminal commands or an extension's rendered ANSI. */
+export interface NoticeView {
+  label: NoticeLabel;
+  body: string;
+  plain?: boolean;
+  icon?: "bash" | "subagent" | "custom" | "todo";
+}
+
+export function cleanNotice(text: string): string {
+  return stripVTControlCharacters(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "");
+}
+
+export interface NoticeMessage {
   customType?: unknown;
   content?: unknown;
   details?: unknown;
@@ -102,7 +117,7 @@ function sourceOf(customType: unknown): NoticeSource | undefined {
   return typeof customType === "string" ? SOURCES.find((source) => source.matches(customType)) : undefined;
 }
 
-const record = (value: unknown): Record<string, unknown> | undefined =>
+export const record = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
 /**
@@ -239,4 +254,81 @@ export function noticeBodyText(message: NoticeMessage | undefined, label: Notice
   if (label.name && body[0]?.trim() === `${label.name}:`) body.shift();
   while (body.length > 0 && body[0]!.trim() === "") body.shift();
   return body.length > 0 ? body.join("\n") : text;
+}
+
+/** Conversational messages and plan reports never move to a tool, even when
+ * their text happens to mention a known job. Only take over known formats. */
+export function inlineNotice(message: NoticeMessage | undefined): NoticeView | undefined {
+  if (!message) return;
+  const cached = inlineViews.get(message);
+  if (cached) return cached;
+  let view: NoticeView | undefined;
+  switch (message.customType) {
+    case "intercom_message":
+      view = intercomView(message.details);
+      break;
+    case "plan-complete":
+    case "plan-todo-list": {
+      const done = message.customType === "plan-complete";
+      const title = done ? "Plan complete" : "Current plan";
+      if (typeof message.content !== "string" || !message.content.trim()) return;
+      const content = cleanNotice(message.content);
+      const heading = `## ${title}\n`;
+      view = { label: { name: title, tone: done ? "success" : undefined }, icon: "todo",
+        body: content.startsWith(heading) ? content.slice(heading.length).trim() : content };
+      break;
+    }
+  }
+  if (view) inlineViews.set(message, view);
+  return view;
+}
+const inlineViews = new WeakMap<object, NoticeView>();
+
+function intercomView(value: unknown): NoticeView | undefined {
+  const details = record(value);
+  const from = record(details?.from);
+  const message = record(details?.message);
+  const content = record(message?.content);
+  if (!details || !from || typeof from.cwd !== "string" || !message || typeof message.id !== "string" ||
+      !content || typeof content.text !== "string") return;
+  let sender = firstString(from, ["name"]) ?? firstString(from, ["id"])?.slice(0, 8);
+  const remote = message.crossMachine !== undefined;
+  if (remote) {
+    const origin = record(record(message.crossMachine)?.origin);
+    if (typeof origin?.name !== "string" || typeof origin.machine !== "string") return;
+    sender = `${origin.name}@${origin.machine}`;
+  }
+  if (!sender) return;
+  const identity = cleanNotice(`From ${sender} (${from.cwd})`).replace(/\s+/g, " ");
+  const attachments = content.attachments ?? [];
+  if (!Array.isArray(attachments)) return;
+  // Intercom's bodyText already includes formatted attachments. Older records
+  // may have only the message text and the separate attachment list.
+  if (details.bodyText !== undefined && typeof details.bodyText !== "string") return;
+  let body = details.bodyText || content.text;
+  for (const part of attachments) {
+    const file = record(part);
+    if (typeof file?.name !== "string" || typeof file.content !== "string") return;
+    if (!body.includes(`Attachment: ${file.name}\n`)) body += `\n\nAttachment: ${file.name}\n${file.content}`;
+  }
+  const title = (remote ? "unverified cross-machine · " : "") + identity;
+  const meta = [title, `Message: ${message.id}`];
+  if (message.replyTo !== undefined) {
+    if (typeof message.replyTo !== "string") return;
+    meta.push(`Reply to: ${message.replyTo}`);
+  }
+  if (message.provenance !== undefined) {
+    const via = record(message.provenance);
+    if (via?.type !== "extension_outbox" || typeof via.extensionName !== "string") return;
+    meta.push(`Via extension: ${via.extensionName}`);
+  }
+  if (details.replyCommand !== undefined) {
+    if (typeof details.replyCommand !== "string") return;
+    meta.push(`${remote ? "To send a new message" : "To reply"}: ${details.replyCommand}`);
+  }
+  const status = [message.expectsReply && "reply requested", attachments.length && `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  return {
+    label: { name: title, status, tone: remote ? "warning" : undefined },
+    body: cleanNotice([body, "", ...meta].join("\n")), plain: true, icon: "custom",
+  };
 }

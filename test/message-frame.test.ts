@@ -243,7 +243,7 @@ test("a custom message from another extension keeps its renderer and gets the fr
   assert.equal(seen[0].y, 0, "the row maps back through the top border");
 });
 
-test("Intercom owns its full-width frame, click handling and global expansion", () => {
+test("unrecognized Intercom payloads keep the native frame, clicks and global expansion", () => {
   withAnsiTheme(() => {
     for (const icons of [false, true]) {
       patchContainerBoxes(COLORS, { icons });

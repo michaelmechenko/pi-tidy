@@ -19,6 +19,7 @@ import { cleanCopy, installCleanCopy } from "./clean-copy.ts";
 import { patchContainerBoxes, patchMessageBoxes, patchToolBoxFrames } from "./frame.ts";
 import { collapsedResultBudget, shrinkResultPreview } from "./tools/result-preview.ts";
 import { noteHostRecord, resetHostRecords } from "./tools/nested-calls.ts";
+import { installNoticeChat } from "./messages/notice-chat.ts";
 import { noteDelegateNotice, resetDelegateNotices } from "./turns/delegate-notices.ts";
 import { installSkillPrompts } from "./messages/skill-prompt.ts";
 import { connectTurns, restoreBranchTurns, toggleTurn } from "./turns/turn-lifecycle.ts";
@@ -526,13 +527,15 @@ export default function (pi: ExtensionAPI): void {
   pi.on("message_start", ({ message }) => noteHostRecord(message));
   pi.on("session_start", (_event, ctx) => resetHostRecords(ctx.sessionManager.getBranch()));
   pi.on("session_tree", (_event, ctx) => resetHostRecords(ctx.sessionManager.getBranch()));
-  // Sub-agent notices hang on the call that launched them (delegate-notices.ts):
+  // Background notices hang on the call that launched them (delegate-notices.ts):
   // index them from the session and as they arrive.
   pi.on("session_start", (_event, ctx) => resetDelegateNotices(ctx.sessionManager.getBranch()));
   pi.on("session_tree", (_event, ctx) => resetDelegateNotices(ctx.sessionManager.getBranch()));
   pi.on("message_start", ({ message }) => { noteDelegateNotice(message); });
   // `/skill:<name>` is the prompt that started the turn: drawn as one (skill-prompt.ts).
   installSkillPrompts();
+  // Idle messages and UI-only entries can bypass the message_start hook.
+  installNoticeChat();
 
   const unavailable: string[] = [];
   if (!hasRendererApi(pi)) {

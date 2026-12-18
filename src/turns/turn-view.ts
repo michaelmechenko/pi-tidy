@@ -14,7 +14,7 @@ import { toolKindName } from "../tools/tool-groups.ts";
 import { folded, messageKey, turnFor, turnOptions, turnStore, type Turn, type TurnLlmMetrics } from "./turn-state.ts";
 import { closeThinking } from "../tools/tool-group-view.ts";
 import { toolColor } from "../tools/tool-lines.ts";
-import { delegateCounts, delegateRevision } from "./delegate-notices.ts";
+import { delegateCounts, delegateRevision, noteSummary, turnReceipts } from "./delegate-notices.ts";
 
 const NATIVE_VIEW = Symbol.for("pi-toolbox:message-view");
 export const TURN_LAYOUT = Symbol.for("pi-tidy:turn-layout");
@@ -157,6 +157,9 @@ function buildSummaryLine(turn: Turn, theme: ThemeLike, width: number, hovered: 
   // Background sub-agents this turn launched, as their notices reported them
   // (delegate-notices.ts). A failure goes with the other failures: early on the
   // line, so a narrow row clips the counts after it first.
+  const tmux = turnReceipts(turn, "tmux");
+  const failedJobs = tmux.filter(job => job.outcome === "failed").length;
+  if (failedJobs) add(theme.fg("error", `${failedJobs} tmux failed`));
   const delegates = delegateCounts(turn);
   if (delegates.failed) add(theme.fg("error", `${delegates.failed} sub-agent${delegates.failed === 1 ? "" : "s"} failed`));
   // The glyph is the one the reply's border uses, so both lines name the same vendor.
@@ -164,6 +167,7 @@ function buildSummaryLine(turn: Turn, theme: ThemeLike, width: number, hovered: 
   const llm = `LLM ${duration(store.llmTime(turn, now))}`;
   add(theme.fg("muted", llm), theme.fg("muted", `${providerIcon(answer?.provider)} ${llm}`));
   add(theme.fg("muted", `tools ${duration(store.toolTime(turn, now))}`));
+  if (tmux.length > failedJobs) add(theme.fg("muted", `tmux ${tmux.length - failedJobs} completed`));
   const ended = [
     delegates.completed ? `${delegates.completed} completed` : "",
     delegates.other ? `${delegates.other} cancelled` : "",
@@ -610,6 +614,7 @@ export function presentTurn(component: any, width: number, draw: (width: number,
     return body === drawn ? body : withFolds(body, targets);
   }
   const hovered = header && isRowHovered(component, "turn-header");
+  if (header) noteSummary(turn);
   const line = header ? (hovered ? hoverBand(summaryLine(turn, theme, width, true), width, theme) : summaryLine(turn, theme, width)) : "";
   const color = options.assistantColor;
   const replyHeader = framed

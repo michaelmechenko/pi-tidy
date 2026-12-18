@@ -45,7 +45,7 @@ import { PI_DIFF_CONTEXT, trimDiffContext } from "./diff-context.ts";
 import { getTheme, type ThemeLike } from "../theme-access.ts";
 import { CALL_PROMPT_CELLS } from "./command-text.ts";
 import { groupIsOpen, pinnedJoints, noteSetExpanded, planFor, setGroupOpenDefault } from "./tool-groups.ts";
-import { claimNotices, noticeRows, toggleNotice } from "../turns/delegate-notices.ts";
+import { claimFoldedNotices, claimNotices, noticesForCall, noticeRows, toggleNotice } from "../turns/delegate-notices.ts";
 import { formatToolLine, groupGutter, setToolColors } from "./tool-lines.ts";
 import {
   asToolPointer,
@@ -1043,11 +1043,14 @@ function composeFramedCallList(
       }
       // The sub-agent notices this call launched hang under it, and their own
       // components draw nothing this frame — folded or not, this turn owns them.
-      const notices = claimNotices(this.toolCallId);
+      const notices = noticesForCall(this.toolCallId);
       const withNotices = (rows: string[], w: number, pad: string, onlyFailures: boolean, rail?: string): string[] => {
         if (notices.length === 0) return rows;
         const drawn = noticeRows(notices, theme, { width: w, pad, icons: toolOptions.get().icons, onlyFailures });
-        if (drawn.rows.length === 0) return rows;
+        if (drawn.rows.length === 0) {
+          claimNotices(this.toolCallId);
+          return rows;
+        }
         const existing = foldsOn(rows);
         const callKey = toolFoldKey(this);
         const parent = existing.some(({ key }) => key === callKey) ? callKey : groupFoldKey(this);
@@ -1061,7 +1064,9 @@ function composeFramedCallList(
           return { from, to, toggle };
         });
         this.__notices = { from: rows.length, height: drawn.rows.length, spans };
-        return withFolds([...rows, ...(rail === undefined ? drawn.rows : railRows(drawn.rows, theme, rail))], targets);
+        const out = withFolds([...rows, ...(rail === undefined ? drawn.rows : railRows(drawn.rows, theme, rail))], targets);
+        claimNotices(this.toolCallId);
+        return out;
       };
       if (hideTurnTool(this.toolCallId)) {
         // A folded turn forgets which of its calls were open, the way folding a group
@@ -1073,6 +1078,7 @@ function composeFramedCallList(
         // Carriers still register while the turn is folded. Its tools must
         // register too, especially the pinned boundaries that split groups.
         if (grouping()) planFor(this, toolOptions.get().alwaysShow.has(this.toolName));
+        if (notices.length) claimFoldedNotices(this.toolCallId);
         measurePathChip(this, []);
         return [];
       }

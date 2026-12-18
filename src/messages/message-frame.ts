@@ -15,7 +15,7 @@ import {
   getMarkdownTheme,
   UserMessageComponent,
 } from "@earendil-works/pi-coding-agent";
-import { Markdown, visibleWidth } from "@earendil-works/pi-tui";
+import { Markdown, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import {
   alignedInset,
   blankEdges,
@@ -36,8 +36,9 @@ import {
 import { MESSAGE_ICONS, TOOL_ICONS } from "../draw/icons.ts";
 import { foldKey, foldsOn, recordFoldOutput, withFolds } from "../fold-targets.ts";
 import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
-import { noticeBodyText, noticeLabel, noticeText, type NoticeLabel } from "./extension-notice.ts";
-import { takeClaim } from "../turns/delegate-notices.ts";
+import { inlineNotice, noticeBodyText, noticeLabel, noticeText, type NoticeView } from "./extension-notice.ts";
+import { tmuxReceipt } from "./job-receipts.ts";
+import { noticeFrames, takeClaim } from "../turns/delegate-notices.ts";
 import { getTheme, type ThemeLike } from "../theme-access.ts";
 import { installUserMessageTimes, USER_MESSAGE_TIME } from "./user-message.ts";
 
@@ -276,18 +277,18 @@ function userTextWidth(maxWidth: number | "auto", width: number): number {
 /** Rows of a notice's own text shown before it is opened. */
 const NOTICE_LINES = 1;
 /** Open state per message object: pi keeps the message across rebuilds. */
-const noticeOpen = new WeakMap<object, boolean>();
+const noticeOpen = new WeakMap<object, { global: boolean; open: boolean }>();
 /** Markdown costs more than the frame around it, so its rows are kept per message. */
 const noticeBodies = new WeakMap<object, { key: string; lines: readonly string[] }>();
 
 /** The notice's own text as rows, before choosing the preview or the full body. */
-function noticeBody(message: object & { content?: unknown }, width: number, theme: ThemeLike, label: NoticeLabel): readonly string[] {
-  const text = noticeBodyText(message, label).trim();
+function noticeBody(message: object, width: number, theme: ThemeLike, view: NoticeView): readonly string[] {
+  const text = view.body.trim();
   if (!text) return [];
-  const key = `${width}:${label.name ?? ""}:${label.status ?? ""}`;
+  const key = `${width}:${view.plain}:${text}`;
   const cached = noticeBodies.get(message);
   if (cached?.key === key) return cached.lines;
-  const lines = new Markdown(text, 0, 0, getMarkdownTheme(), { color: (line: string) => theme.fg("customMessageText", line) }).render(width);
+  const lines = view.plain ? wrapTextWithAnsi(text, width) : new Markdown(text, 0, 0, getMarkdownTheme(), { color: (line: string) => theme.fg("customMessageText", line) }).render(width);
   noticeBodies.set(message, { key, lines });
   return lines;
 }
@@ -301,34 +302,73 @@ function noticeBody(message: object & { content?: unknown }, width: number, them
  */
 function frameNotice(
   component: ContainerBoxInternals,
-  notice: NoticeLabel,
+  view: NoticeView,
   width: number,
   live: ResolvedContainerOptions,
   theme: ThemeLike,
 ): string[] {
   const { icons } = live;
+  const notice = view.label;
   const tone = notice.tone ?? live.borderColors.custom;
   const w = Math.max(4, width);
-  const contentWidth = Math.max(1, icons ? w - 4 : w - 2);
-  const message = component.message ?? {};
-  const isOpen = () => noticeOpen.get(message) ?? component._expanded === true;
-  const toggle = () => { noticeOpen.set(message, !isOpen()); };
-  const rows = noticeBody(message, contentWidth, theme, notice);
+  const contentWidth = Math.max(1, w - 4);
+  const message = component.message ?? component;
+  const global = component._expanded === true;
+  const saved = noticeOpen.get(message);
+  if (saved && saved.global !== global) noticeOpen.delete(message);
+  const isOpen = () => noticeOpen.get(message)?.open ?? global;
+  const toggle = () => { noticeOpen.set(message, { global, open: !isOpen() }); };
+  const rows = noticeBody(message, contentWidth, theme, view);
   const body = isOpen() ? rows : rows.slice(0, NOTICE_LINES);
   const label = [
-    icons ? theme.fg(tone, TOOL_ICONS.subagent!) : "",
+    icons ? theme.fg(tone, view.icon === "custom" ? MESSAGE_ICONS.custom : TOOL_ICONS[view.icon ?? "subagent"]!) : "",
     notice.name ?? "",
     notice.status ? theme.fg(tone, notice.status) : "",
   ]
     .filter(Boolean)
     .join(" ");
-  const clipped = clipToWidth(label, Math.max(1, w - 6));
+  const clipped = clipToWidth(label, Math.max(1, w - (icons ? 7 : 6)));
   const out = drawFrame(body.map((line) => ` ${line}`), w, theme, tone);
   // The glyph fills the cell the width table gives it, so the label is one cell
   // wider than measured whenever it leads with one.
   out[0] = labeledTopBorder(w, theme, tone, clipped, "left", 1, visibleWidth(clipped) + (icons ? 1 : 0));
   component.__noticeFrame = { rows: out.length, toggle };
   return rows.length > NOTICE_LINES ? withFolds(out, [{ key: foldKey(message, "notice"), row: 0, toggle }]) : out;
+}
+
+function clickNotice(notice: NonNullable<ContainerBoxInternals["__noticeFrame"]>, event: any) {
+  if (event?.y < 0 || event?.y >= notice.rows || event?.type !== "click") return;
+  if ((event.button !== "left" && event.button !== 0) || event.shift || event.alt || event.ctrl || (event.clickCount ?? 1) !== 1) return;
+  notice.toggle();
+  return { handled: true, render: true };
+}
+
+/** CustomEntryComponent isn't exported. Decorate only the instance Pi actually
+ * inserted. Its spacer is part of the instance, so a claimed entry takes zero rows. */
+export function frameEntry(
+  component: ContainerBoxInternals & { handleMouse?(event: unknown): unknown },
+  view: () => NoticeView | undefined,
+): void {
+  const render = component.render;
+  const mouse = component.handleMouse;
+  component.render = function (width) {
+    this.__noticeFrame = undefined;
+    const live = containerOptions.get();
+    const theme = getTheme();
+    if (framing(live, false) && tidyEnabled.get() && theme && this.customComponent) {
+      try {
+        const notice = view();
+        return recordFoldOutput(this, notice ? frameNotice(this, notice, width, live, theme) : []);
+      } catch {
+        this.__noticeFrame = undefined;
+      }
+    }
+    return recordFoldOutput(this, render.call(this, width));
+  };
+  component.handleMouse = function (event) {
+    if (this.__noticeFrame && tidyEnabled.get() && containerOptions.get()?.enabled) return clickNotice(this.__noticeFrame, event);
+    return mouse?.call(this, event);
+  };
 }
 
 function customKindIcon(component: ContainerBoxInternals, icons: boolean): string {
@@ -394,6 +434,7 @@ export function patchContainerBoxes(
   options: ContainerBoxOptions = {},
 ): void {
   const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
+  noticeFrames.set(enabled);
   containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userLabel, userTime, timeFormat, headerStyle });
   if (!enabled && !includeUser) return;
   if (includeUser) installUserMessageTimes();
@@ -426,19 +467,24 @@ export function patchContainerBoxes(
           this.__customFrame = undefined;
           return [];
         }
+        const view = tmuxReceipt(message) ?? inlineNotice(message);
+        if (view) {
+          this.__customFrame = undefined;
+          return frameNotice(this, view, width, live, theme);
+        }
         const notice = noticeLabel(message);
         // A notice with nothing to say keeps its renderer: an empty frame would
         // hide whatever its rows were.
         if (notice && (notice.name || notice.status || noticeText(message).trim())) {
           this.__customFrame = undefined;
-          return frameNotice(this, notice, width, live, theme);
+          return frameNotice(this, { label: notice, body: noticeBodyText(message, notice) }, width, live, theme);
         }
         // Everything else: the extension owns the rows, Tidy owns the frame around
         // them. Its fills go and its blank edges are trimmed, and its kind goes in
         // the top border instead of the `[type]` row pi's own box would draw.
         const custom = this.customComponent;
         if (custom && typeof custom.render === "function") {
-          // Intercom already draws a complete frame. Keep Pi's native layout
+          // Unknown Intercom shapes already draw a frame. Keep Pi's native layout
           // and mouse routing; a second frame would crowd its preview.
           if (message?.customType === "intercom_message") {
             this.__customFrame = undefined;
@@ -559,12 +605,7 @@ export function patchContainerBoxes(
       // A notice Tidy drew has no component under the pointer: the whole frame
       // is the switch, and the rows are its own.
       const notice = this.__noticeFrame;
-      if (notice) {
-        if (event?.y < 0 || event.y >= notice.rows) return undefined;
-        if (event.type !== "click" || (event.button !== "left" && event.button !== 0)) return undefined;
-        notice.toggle();
-        return { handled: true, render: true };
-      }
+      if (notice) return clickNotice(notice, event);
       const user = this.__userFrame;
       if (isUserMessage && user) {
         const x = event.x - user.x;

@@ -277,6 +277,11 @@ export function jobsEnabled(): boolean {
   return jobsStore().options.enabled;
 }
 
+export function foldJobReceipts(): boolean {
+  const { enabled, hideNotifications } = jobsStore().options;
+  return enabled && hideNotifications;
+}
+
 /** A watcher that ticks every second must not grow the session file. */
 const NOTE_LIMIT = 10;
 
