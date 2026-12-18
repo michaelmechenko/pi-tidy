@@ -31,6 +31,7 @@
 
 import { sliceByColumn, stripTerminalSequences, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { liveSlot, tidyEnabled } from "./live.ts";
+import { DASHED_FRAME } from "./draw/frame-draw.ts";
 import { USER_RAIL_GLYPH } from "./messages/user-message.ts";
 import { CHIP_LABELS, COPY_CHIP, COPIED_CHIP, isOpenRule, isRuleOnly, RULE_GLYPH } from "./turns/code-blocks.ts";
 
@@ -103,34 +104,39 @@ export function cleanTranscriptRows(
 ): { rows: CleanedRow[]; changed: boolean } {
   const plain = lines.map((line) => stripTerminalSequences(line));
   const dropped = new Set<number>();
-  const frameRows = new Map<number, { left: number; inset: number }>();
+  const frameRows = new Map<number, { left: number; inset: number; side: string }>();
   /** A top edge that carries a label: the label is content, the rest of the row is not. */
   const labelRows = new Map<number, CleanedRow>();
   /** A rail's rows: the columns in front of the text, up to and with its inset. */
   const railRows = new Map<number, number>();
 
   // Rounded frames. Edges pair by width and column; a frame inside another pairs first.
-  const open: Array<{ row: number; width: number; left: number }> = [];
+  const open: Array<{ row: number; width: number; left: number; dashed: boolean }> = [];
   for (let row = 0; row < plain.length; row++) {
     const raw = plain[row]!;
     const left = HANG_RE.exec(raw)![0].length;
     // A user frame can continue past its corner. Pair by the actual box
     // width, without treating literal dashes in the body as decoration.
     const edge = raw.slice(left).trimEnd();
-    const topEdge = lines[row]!.includes("\x1b]133;A\x07") ? edge.replace(/╮╌+$/, "╮") : edge;
-    if (FRAME_OPEN_RE.test(topEdge)) {
-      open.push({ row, width: visibleWidth(topEdge), left });
-    } else if (FRAME_CLOSE_RE.test(edge)) {
-      const top = open[open.length - 1];
-      if (!top || top.width !== visibleWidth(edge) || top.left !== left) continue;
+    const userStart = lines[row]!.includes("\x1b]133;A\x07");
+    const topEdge = userStart ? edge.replace(/╮╌+$/, "╮") : edge;
+    // Only marked user frames own dashed edges. Leave literal boxes alone.
+    const dashed = userStart && topEdge.startsWith("╭╌") && topEdge.endsWith("╌╮");
+    if (dashed || FRAME_OPEN_RE.test(topEdge)) {
+      open.push({ row, width: visibleWidth(topEdge), left, dashed });
+    } else if (open.length) {
+      const top = open[open.length - 1]!;
+      if (top.dashed ? !/^╰╌+╯$/.test(edge) : !FRAME_CLOSE_RE.test(edge)) continue;
+      if (top.width !== visibleWidth(edge) || top.left !== left) continue;
       open.pop();
       dropped.add(row);
-      const label = edgeLabel(plain[top.row]!.slice(top.left).trimEnd());
+      const label = top.dashed ? undefined : edgeLabel(plain[top.row]!.slice(top.left).trimEnd());
       if (label) labelRows.set(top.row, { text: label.text, leftTrim: top.left + label.offset });
       else dropped.add(top.row);
       const body = plain.slice(top.row + 1, row).map((text) => text.slice(left));
-      const inset = body.every((text) => text.startsWith(`${USER_RAIL_GLYPH} `)) ? 1 : 0;
-      for (let inner = top.row + 1; inner < row; inner++) frameRows.set(inner, { left, inset });
+      const side = top.dashed ? DASHED_FRAME.vertical : USER_RAIL_GLYPH;
+      const inset = body.every((text) => text.startsWith(`${side} `)) ? 1 : 0;
+      for (let inner = top.row + 1; inner < row; inner++) frameRows.set(inner, { left, inset, side });
     }
   }
 
@@ -224,7 +230,7 @@ export function cleanTranscriptRows(
     const text = plain[row] ?? "";
     const frame = frameRows.get(row);
     const framed = frame ? text.slice(frame.left).trimEnd() : "";
-    if (frame && framed.length >= 2 && framed.startsWith(USER_RAIL_GLYPH) && framed.endsWith(USER_RAIL_GLYPH)) {
+    if (frame && framed.length >= 2 && framed.startsWith(frame.side) && framed.endsWith(frame.side)) {
       rows.push(withoutChip({ text: framed.slice(1 + frame.inset, -1), leftTrim: frame.left + 1 + frame.inset }));
       changed = true;
       continue;

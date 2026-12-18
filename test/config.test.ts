@@ -188,6 +188,14 @@ test("receipt batching and top rules are opt-in", () => {
   }
 });
 
+test("only a boolean true enables dashed user frames", () => {
+  for (const userMessageDashedBorder of [true, false, "true", 1, undefined]) {
+    withSettings({ tidy: { userMessageDashedBorder } }, () =>
+      assert.equal(loadConfig().userMessageDashedBorder, userMessageDashedBorder === true),
+    );
+  }
+});
+
 test("a user message hugs its text unless userMessageFill is true", () => {
   for (const [value, expected] of [[undefined, false], [true, true], [false, false], ["yes", false]] as const) {
     withSettings({ tidy: { userMessageFill: value } }, () => assert.equal(loadConfig().userMessageFill, expected));
