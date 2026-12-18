@@ -20,6 +20,7 @@ import {
   alignedInset,
   blankEdges,
   clipToWidth,
+  DASHED_FRAME,
   drawFrame,
   formatMessageTime,
   type HeaderStyle,
@@ -216,6 +217,7 @@ export interface ContainerBoxOptions {
   /** The user message's edges take the whole width instead of hugging its text (#92). */
   userFill?: boolean;
   userTopRule?: boolean;
+  userDashedBorder?: boolean;
   /** Text for the top edge, independent of icons. */
   userLabel?: string;
   /** The framed user message's time next to its label or icon. */
@@ -241,6 +243,7 @@ interface ResolvedContainerOptions {
   userMaxWidth: number | "auto";
   userFill: boolean;
   userTopRule: boolean;
+  userDashedBorder: boolean;
   userLabel: string;
   userTime: boolean;
   timeFormat: string;
@@ -436,9 +439,9 @@ export function patchContainerBoxes(
   borderColors: { user: string; custom: string },
   options: ContainerBoxOptions = {},
 ): void {
-  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userTopRule = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
+  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userTopRule = false, userDashedBorder = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
   noticeFrames.set(enabled);
-  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userTopRule, userLabel, userTime, timeFormat, headerStyle });
+  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userTopRule, userDashedBorder, userLabel, userTime, timeFormat, headerStyle });
   if (!enabled && !includeUser) return;
   if (includeUser) installUserMessageTimes();
 
@@ -549,6 +552,7 @@ export function patchContainerBoxes(
         )
           return cache.out;
 
+        const stroke = isUserMessage && live.userDashedBorder && !live.userOpen ? DASHED_FRAME : undefined;
         const header = showHeader
           ? messageHeader(
               theme,
@@ -559,6 +563,7 @@ export function patchContainerBoxes(
               typeof userTime === "number" ? italicDim(theme, formatMessageTime(userTime, live.timeFormat)) : "",
               live.headerStyle,
               w,
+              stroke,
             )
           : undefined;
 
@@ -571,15 +576,15 @@ export function patchContainerBoxes(
           // The label belongs to the frame, so the text copies without it.
           const framed = hugContent(content, w, visibleWidth(header?.label ?? ""));
           const frameWidth = live.userFill ? w : framed.width;
-          const frame = drawFrame(framed.lines, frameWidth, theme, borderColor, undefined, live.userOpen);
-          if (header) frame[0] = labeledTopBorder(frameWidth, theme, borderColor, header.label, align, header.lead, undefined, live.userOpen);
+          const frame = drawFrame(framed.lines, frameWidth, theme, borderColor, undefined, live.userOpen, stroke);
+          if (header) frame[0] = labeledTopBorder(frameWidth, theme, borderColor, header.label, align, header.lead, undefined, live.userOpen, stroke);
           const indent = " ".repeat(alignedInset(w - frameWidth, align));
           this.__userFrame = {
             x: indent.length + 1, bodyWidth: Math.min(frameWidth - 2, boxWidth),
             width: boxWidth, height: raw.length, trimTop: start, rows: framed.lines.length,
           };
           out = indent ? frame.map((line) => indent + line) : frame;
-          if (live.userTopRule && !live.userOpen && !live.userFill) {
+          if (live.userTopRule && !live.userDashedBorder && !live.userOpen && !live.userFill) {
             const remaining = w - visibleWidth(out[0]!);
             if (remaining > 0) out[0] += paint(theme, borderColor, "╌".repeat(remaining));
           }

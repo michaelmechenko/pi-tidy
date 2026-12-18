@@ -253,6 +253,9 @@ export function alignedInset(spare: number, align: MessageAlign): number {
   return align === "center" ? Math.floor(spare / 2) : align === "right" ? spare : 0;
 }
 
+const SOLID_FRAME = { horizontal: "─", vertical: "│" };
+export const DASHED_FRAME = { horizontal: "╌", vertical: "╎" };
+
 /**
  * What a message's top edge says: who it is from and when. `split` sets a rule between
  * the two and a longer one in front (`── model ── 13:09 ───`), and goes back to `inline`
@@ -266,10 +269,11 @@ export function messageHeader(
   time: string,
   style: HeaderStyle,
   width: number,
+  stroke = SOLID_FRAME,
 ): { label: string; lead: number } {
   const inline = { label: time ? `${identity} ${time}` : identity, lead: 1 };
   if (style !== "split") return inline;
-  const label = time ? `${identity} ${paint(theme, color, "──")} ${time}` : identity;
+  const label = time ? `${identity} ${paint(theme, color, stroke.horizontal.repeat(2))} ${time}` : identity;
   // `╭── ` and ` ──╮`.
   return visibleWidth(label) + 8 <= width ? { label, lead: 2 } : inline;
 }
@@ -294,14 +298,16 @@ export function labeledTopBorder(
    */
   labelCells = visibleWidth(label),
   open = railStyle(),
+  stroke = SOLID_FRAME,
 ): string {
   const inner = Math.max(2, width - 2);
   const bc = (s: string) => paint(theme, color, s);
-  const [left, right] = open ? ["─", "─"] : ["╭", "╮"];
+  const rule = stroke.horizontal;
+  const [left, right] = open ? [rule, rule] : ["╭", "╮"];
   const rest = inner - 2 - lead - labelCells;
-  if (rest < 1) return bc(`${left}${"─".repeat(inner)}${right}`);
+  if (rest < 1) return bc(`${left}${rule.repeat(inner)}${right}`);
   const before = lead + alignedInset(rest - lead, align);
-  return `${bc(`${left}${"─".repeat(before)} `)}${label}${bc(` ${"─".repeat(rest + lead - before)}${right}`)}`;
+  return `${bc(`${left}${rule.repeat(before)} `)}${label}${bc(` ${rule.repeat(rest + lead - before)}${right}`)}`;
 }
 
 /** A rule with a label set into it: `─ label ─────`. Plain when the label does not fit. */
@@ -341,17 +347,19 @@ export function drawFrame(
    */
   keepBg?: ReadonlySet<number>,
   open = railStyle(),
+  stroke = SOLID_FRAME,
 ): string[] {
   const inner = Math.max(2, width - 2);
   const bc = (s: string) => paint(theme, color, s);
-  const side = open ? " " : bc("│");
-  const out: string[] = [bc(open ? "─".repeat(inner + 2) : `╭${"─".repeat(inner)}╮`)];
+  const side = open ? " " : bc(stroke.vertical);
+  const rule = stroke.horizontal.repeat(open ? inner + 2 : inner);
+  const out: string[] = [bc(open ? rule : `╭${rule}╮`)];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
     const kept = keepBg?.has(i) ? line : stripBackgroundFills(line);
     out.push(`${side}${padToWidth(kept, inner)}${side}`);
   }
-  out.push(bc(open ? "─".repeat(inner + 2) : `╰${"─".repeat(inner)}╯`));
+  out.push(bc(open ? rule : `╰${rule}╯`));
   return out;
 }
 

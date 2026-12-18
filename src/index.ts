@@ -375,6 +375,7 @@ function applyPatchConfig(config: TidyConfig, pi: ExtensionAPI): void {
       userMaxWidth: config.userMessageMaxWidth,
       userFill: config.userMessageFill,
       userTopRule: config.userMessageTopRule,
+      userDashedBorder: config.userMessageDashedBorder,
       userLabel: config.userMessageLabel,
       userTime: config.userMessageTime,
       timeFormat: config.messageTimeFormat,

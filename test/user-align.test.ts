@@ -76,8 +76,8 @@ test("center positions the box and split label, not individual text rows", () =>
 });
 
 test("centered Markdown gets its native pointer coordinates; margins don't claim selection", () => {
-  for (const userOpen of [false, true]) for (const width of [45, 80]) {
-    patchContainerBoxes(colors, { ...options, userOpen, userAlign: "center", userMaxWidth: 18 });
+  for (const style of [{}, { userOpen: true }, { userDashedBorder: true }]) for (const width of [45, 80]) {
+    patchContainerBoxes(colors, { ...options, ...style, userAlign: "center", userMaxWidth: 18 });
     const message = new UserMessageComponent("First\nsecond");
     const child = message.children[0]!;
     const events: TuiMouseEvent[] = [];
@@ -163,4 +163,52 @@ test("the user top rule fills only the right margin and leaves copy and hit geom
     patchContainerBoxes(colors, { ...options, ...opts, userTopRule: true });
     assert.doesNotMatch(visibleText(message.render(80)[0]!), /╌/);
   }
+});
+
+test("dashed user frames change only the edges, with no right extension or copy artifacts", () => {
+  const message = new UserMessageComponent("界面 ╌ ╎ │ ─\nsecond line");
+  (message as any)[USER_MESSAGE_TIME] = new Date(2025, 0, 1, 12, 34).getTime();
+  const palette = { ...colors, user: "dim" };
+  for (const userAlign of ["left", "center", "right"] as const) {
+    for (const width of [14, 57, 100, 23]) for (const userFill of [false, true]) {
+      const headerStyle: "split" | "inline" = userFill ? "split" : "inline";
+      const base = { includeUser: true, userLabel: "user", userAlign, userFill, headerStyle, timeFormat: "HH:mm" };
+      patchContainerBoxes(palette, base);
+      const solid = message.render(width);
+      const geometry = (message as any).__userFrame;
+      patchContainerBoxes(palette, { ...base, userDashedBorder: true, userTopRule: true });
+      const dashed = message.render(width);
+      assert.equal(message.render(width), dashed);
+      assert.deepEqual((message as any).__userFrame, geometry);
+      assert.equal(dashed[0], solid[0]!.replaceAll("─", "╌"));
+      assert.equal(dashed.at(-1), solid.at(-1)!.replaceAll("─", "╌"));
+      assert.match(visibleText(dashed[0]!), /^ *╭╌.*╌╮$/);
+      for (const row of dashed.slice(1, -1)) {
+        assert.match(visibleText(row), /^ *╎.*╎$/);
+        assert.equal(visibleWidth(row), visibleWidth(dashed[0]!));
+      }
+      assert.deepEqual(cleanTranscriptRows(dashed, 0, dashed.length - 1), cleanTranscriptRows(solid, 0, solid.length - 1));
+      patchContainerBoxes(palette, base);
+      assert.deepEqual(message.render(width), solid);
+    }
+  }
+});
+
+test("dashes are frame decoration, not label text, rail rules or literal boxes", () => {
+  const message = new UserMessageComponent("hello");
+  for (const opts of [{ userOpen: true }, { includeUser: false }]) {
+    const base = { ...options, ...opts };
+    patchContainerBoxes(colors, base);
+    const normal = message.render(60);
+    patchContainerBoxes(colors, { ...base, userDashedBorder: true });
+    assert.deepEqual(message.render(60), normal);
+  }
+  patchContainerBoxes(colors, { includeUser: true, userDashedBorder: true, userLabel: "a─b" });
+  assert.match(visibleText(message.render(60)[0]!), /^╭╌ a─b ╌+╮$/);
+  patchContainerBoxes(colors, { includeUser: true, userDashedBorder: true });
+  const rows = message.render(60);
+  assert.deepEqual(rows.map(visibleText), ["╭╌╌╌╌╌╌╌╮", "╎ hello ╎", "╰╌╌╌╌╌╌╌╯"]);
+  assert.equal(cleanTranscriptRows(rows, 1, 1).rows[0]?.text.trimEnd(), "hello");
+  assert.equal(cleanTranscriptRows(rows.map(visibleText), 0, 2).changed, false);
+  patchContainerBoxes(colors, options);
 });

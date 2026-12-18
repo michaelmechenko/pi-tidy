@@ -46,6 +46,8 @@ export interface TidyConfig {
   userMessageFill: boolean;
   /** Continue a compact frame's top edge to the last column. */
   userMessageTopRule: boolean;
+  /** Dash all four sides of the user frame instead of extending its top edge. */
+  userMessageDashedBorder: boolean;
   /** Optional text in the top edge, also shown with icons off. */
   userMessageLabel: string;
   /** Show a user message's time next to its label or icon. */
@@ -196,6 +198,7 @@ const DEFAULTS: TidyConfig = {
   userMessageMaxWidth: "auto",
   userMessageFill: false,
   userMessageTopRule: false,
+  userMessageDashedBorder: false,
   userMessageLabel: "",
   userMessageTime: true,
   collapseTurns: "afterRun",
@@ -317,6 +320,7 @@ export function parseConfig(toolbox: any): TidyConfig {
     userMessageAlign: toolbox?.userMessageAlign === "center" || toolbox?.userMessageAlign === "right" ? toolbox.userMessageAlign : DEFAULTS.userMessageAlign,
     userMessageMaxWidth: userMaxWidth(toolbox?.userMessageMaxWidth),
     userMessageTopRule: toolbox?.userMessageTopRule === true,
+    userMessageDashedBorder: toolbox?.userMessageDashedBorder === true,
     userMessageFill: typeof toolbox?.userMessageFill === "boolean" ? toolbox.userMessageFill : DEFAULTS.userMessageFill,
     userMessageLabel: typeof toolbox?.userMessageLabel === "string" && !/[\p{Cc}─]/u.test(toolbox.userMessageLabel)
       ? toolbox.userMessageLabel.trim()
