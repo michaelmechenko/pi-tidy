@@ -44,6 +44,8 @@ export interface TidyConfig {
    * hugging its text. The text still wraps at `userMessageMaxWidth`.
    */
   userMessageFill: boolean;
+  /** Continue a compact frame's top edge to the last column. */
+  userMessageTopRule: boolean;
   /** Optional text in the top edge, also shown with icons off. */
   userMessageLabel: string;
   /** Show a user message's time next to its label or icon. */
@@ -97,6 +99,8 @@ export interface TidyConfig {
   backgroundJobs: boolean;
   /** Hide a job's notification messages when its row already shows them. */
   hideJobNotifications: boolean;
+  /** Passive tmux and local subagent receipts only. */
+  receiptPlacement: "launch" | "batch";
   /**
    * pi reports a failed request once per retry attempt, as a plain row with the
    * provider's raw body. Fold the repeats into the first row as `×N` and frame
@@ -191,6 +195,7 @@ const DEFAULTS: TidyConfig = {
   userMessageAlign: "left",
   userMessageMaxWidth: "auto",
   userMessageFill: false,
+  userMessageTopRule: false,
   userMessageLabel: "",
   userMessageTime: true,
   collapseTurns: "afterRun",
@@ -208,6 +213,7 @@ const DEFAULTS: TidyConfig = {
   alwaysShowTools: ["edit", "write"],
   backgroundJobs: true,
   hideJobNotifications: true,
+  receiptPlacement: "launch",
   dedupeErrors: true,
   cleanCopy: true,
   splitDiff: true,
@@ -310,6 +316,7 @@ export function parseConfig(toolbox: any): TidyConfig {
     userMessageStyle: surfaceStyle(toolbox?.userMessageStyle) ?? style,
     userMessageAlign: toolbox?.userMessageAlign === "center" || toolbox?.userMessageAlign === "right" ? toolbox.userMessageAlign : DEFAULTS.userMessageAlign,
     userMessageMaxWidth: userMaxWidth(toolbox?.userMessageMaxWidth),
+    userMessageTopRule: toolbox?.userMessageTopRule === true,
     userMessageFill: typeof toolbox?.userMessageFill === "boolean" ? toolbox.userMessageFill : DEFAULTS.userMessageFill,
     userMessageLabel: typeof toolbox?.userMessageLabel === "string" && !/[\p{Cc}─]/u.test(toolbox.userMessageLabel)
       ? toolbox.userMessageLabel.trim()
@@ -334,6 +341,7 @@ export function parseConfig(toolbox: any): TidyConfig {
       ? toolbox.alwaysShowTools.filter((name: unknown): name is string => typeof name === "string")
       : [...DEFAULTS.alwaysShowTools],
     backgroundJobs: typeof toolbox?.backgroundJobs === "boolean" ? toolbox.backgroundJobs : DEFAULTS.backgroundJobs,
+    receiptPlacement: toolbox?.receiptPlacement === "batch" ? "batch" : DEFAULTS.receiptPlacement,
     hideJobNotifications:
       typeof toolbox?.hideJobNotifications === "boolean" ? toolbox.hideJobNotifications : DEFAULTS.hideJobNotifications,
     dedupeErrors: typeof toolbox?.dedupeErrors === "boolean" ? toolbox.dedupeErrors : DEFAULTS.dedupeErrors,

@@ -114,9 +114,12 @@ export function cleanTranscriptRows(
   for (let row = 0; row < plain.length; row++) {
     const raw = plain[row]!;
     const left = HANG_RE.exec(raw)![0].length;
+    // A user frame can continue past its corner. Pair by the actual box
+    // width, without treating literal dashes in the body as decoration.
     const edge = raw.slice(left).trimEnd();
-    if (FRAME_OPEN_RE.test(edge)) {
-      open.push({ row, width: visibleWidth(edge), left });
+    const topEdge = lines[row]!.includes("\x1b]133;A\x07") ? edge.replace(/╮╌+$/, "╮") : edge;
+    if (FRAME_OPEN_RE.test(topEdge)) {
+      open.push({ row, width: visibleWidth(topEdge), left });
     } else if (FRAME_CLOSE_RE.test(edge)) {
       const top = open[open.length - 1];
       if (!top || top.width !== visibleWidth(edge) || top.left !== left) continue;

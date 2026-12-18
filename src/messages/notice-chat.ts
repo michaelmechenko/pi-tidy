@@ -2,6 +2,7 @@
  * first paint: the launching tool is earlier in the transcript than its receipt. */
 import { InteractiveMode } from "@earendil-works/pi-coding-agent";
 import { beginNoticeFrame, noteDelegateNotice, noteReceiptEntry, receiptClaimed } from "../turns/delegate-notices.ts";
+import { prepareBatches, registerReceipts } from "./receipt-batch.ts";
 import { frameEntry } from "./message-frame.ts";
 import { remainingReceipts, subagentReceipts } from "./job-receipts.ts";
 import { cleanNotice } from "./extension-notice.ts";
@@ -11,8 +12,9 @@ const PATCH = Symbol.for("pi-tidy:notice-chat");
 function trackFrames(chat: any): void {
   if (typeof chat?.render !== "function" || chat[PATCH]) return;
   const render = chat.render;
-  chat.render = function (this: unknown, width: number) {
+  chat.render = function (this: any, width: number) {
     beginNoticeFrame();
+    if (Array.isArray(this.children)) prepareBatches(this.children);
     return render.call(this, width);
   };
   chat[PATCH] = true;
@@ -32,6 +34,7 @@ function adoptEntry(chat: any, entry: any, before: number): void {
     trackFrames(chat);
     noteReceiptEntry(entry, items);
     frameEntry(child, () => remainingReceipts(items.filter(item => !receiptClaimed(item))));
+    registerReceipts(child, items);
   }
   if (entry.customType === "plan-source-closeout" && typeof entry.data?.text === "string" && entry.data.text.trim()) {
     const body = cleanNotice(entry.data.text).replace(/^Plan complete: /, "");
@@ -64,7 +67,9 @@ export function installNoticeChat(): void {
       const result = add.call(this, message, ...args);
       if (message?.role === "custom" && message.display && message.customType === "tmux-job-completion") {
         trackFrames(this.chatContainer);
-        noteDelegateNotice(message);
+        const receipt = noteDelegateNotice(message)?.receipt;
+        const child = this.chatContainer?.children?.at(-1);
+        if (receipt && child?.message === message && typeof child.render === "function") registerReceipts(child, [receipt]);
       }
       return result;
     };

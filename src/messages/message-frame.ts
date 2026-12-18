@@ -33,6 +33,7 @@ import {
   trimTrailingSpaces,
   visibleText,
 } from "../draw/frame-draw.ts";
+import { paint } from "../draw/paint.ts";
 import { MESSAGE_ICONS, TOOL_ICONS } from "../draw/icons.ts";
 import { foldKey, foldsOn, recordFoldOutput, withFolds } from "../fold-targets.ts";
 import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
@@ -214,6 +215,7 @@ export interface ContainerBoxOptions {
   userMaxWidth?: number | "auto";
   /** The user message's edges take the whole width instead of hugging its text (#92). */
   userFill?: boolean;
+  userTopRule?: boolean;
   /** Text for the top edge, independent of icons. */
   userLabel?: string;
   /** The framed user message's time next to its label or icon. */
@@ -238,6 +240,7 @@ interface ResolvedContainerOptions {
   userAlign: MessageAlign;
   userMaxWidth: number | "auto";
   userFill: boolean;
+  userTopRule: boolean;
   userLabel: string;
   userTime: boolean;
   timeFormat: string;
@@ -433,9 +436,9 @@ export function patchContainerBoxes(
   borderColors: { user: string; custom: string },
   options: ContainerBoxOptions = {},
 ): void {
-  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
+  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userTopRule = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
   noticeFrames.set(enabled);
-  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userLabel, userTime, timeFormat, headerStyle });
+  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userTopRule, userLabel, userTime, timeFormat, headerStyle });
   if (!enabled && !includeUser) return;
   if (includeUser) installUserMessageTimes();
 
@@ -576,6 +579,10 @@ export function patchContainerBoxes(
             width: boxWidth, height: raw.length, trimTop: start, rows: framed.lines.length,
           };
           out = indent ? frame.map((line) => indent + line) : frame;
+          if (live.userTopRule && !live.userOpen && !live.userFill) {
+            const remaining = w - visibleWidth(out[0]!);
+            if (remaining > 0) out[0] += paint(theme, borderColor, "╌".repeat(remaining));
+          }
         } else {
           const framed = drawFrame(content, w, theme, borderColor);
           if (label) framed[0] = labeledTopBorder(w, theme, borderColor, clipToWidth(label, Math.max(1, w - 6)));

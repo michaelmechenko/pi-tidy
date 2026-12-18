@@ -136,3 +136,31 @@ test("a rail keeps pi's OSC 133 markers on its first and last rows", () => {
   assert.ok(lines.slice(1, -1).every((line) => !line.includes("\x1b]133;")));
   patchContainerBoxes(colors, options);
 });
+
+test("the user top rule fills only the right margin and leaves copy and hit geometry intact", () => {
+  const message = new UserMessageComponent("界面 ╌╌╌");
+  (message as any)[USER_MESSAGE_TIME] = new Date(2025, 0, 1, 12, 34).getTime();
+  for (const userAlign of ["left", "center", "right"] as const) {
+    for (const width of [14, 57, 100]) {
+      const base = { includeUser: true, userLabel: "user", userAlign, timeFormat: "HH:mm" };
+      patchContainerBoxes(colors, base);
+      const original = message.render(width);
+      const geometry = (message as any).__userFrame;
+      patchContainerBoxes(colors, { ...base, userTopRule: true });
+      const ruled = message.render(width);
+      const top = visibleText(original[0]!);
+      assert.equal(visibleText(ruled[0]!), top + "╌".repeat(width - visibleWidth(top)));
+      assert.deepEqual(ruled.slice(1), original.slice(1));
+      assert.deepEqual((message as any).__userFrame, geometry);
+      assert.equal(message.render(width), ruled);
+      const copied = cleanTranscriptRows(ruled, 0, ruled.length - 1).rows;
+      assert.deepEqual(copied.map(r => r?.text.trimEnd()), [undefined, "界面 ╌╌╌", undefined]);
+      patchContainerBoxes(colors, base);
+      assert.deepEqual(message.render(width), original);
+    }
+  }
+  for (const opts of [{ userOpen: true }, { userFill: true }, { includeUser: false }]) {
+    patchContainerBoxes(colors, { ...options, ...opts, userTopRule: true });
+    assert.doesNotMatch(visibleText(message.render(80)[0]!), /╌/);
+  }
+});

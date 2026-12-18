@@ -145,6 +145,7 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   surfaceSpec("finalReplyStyle", "Final reply style: rail (top and bottom rules), frame, or off for pi's default. Follows style when unset"),
   enumSpec("finalReplyBackground", ["off", "customMessageBg"], "Tint settled replies and shade fenced code separately (off for transparent)"),
   surfaceSpec("userMessageStyle", "Your message edge style (follows style when unset, or off for pi's default)"),
+  booleanSpec("userMessageTopRule", "Continue the user frame’s top edge with dashes to the last column"),
   booleanSpec("userMessageFill", "Extend user message edges across the full width instead of hugging text"),
   enumSpec("userMessageAlign", ["left", "center", "right"], "Horizontal alignment of framed or railed user messages"),
   booleanSpec("userMessageTime", "Show message timestamp next to the user label or icon"),
@@ -159,8 +160,9 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   booleanSpec("frameMessages", "Style compaction, branch, custom extension messages, and ! bash runs"),
   booleanSpec("dedupeErrors", "Fold repeated retry error rows into one framed row with ×N"),
   booleanSpec("cleanCopy", "Strip tidy frames and rails when copying fullscreen selections"),
-  booleanSpec("backgroundJobs", "Show live pi-processes status and link tmux and subagent receipts to their calls"),
-  booleanSpec("hideJobNotifications", "Fold background job notification messages into their tool row"),
+  booleanSpec("backgroundJobs", "Show live pi-processes status and enable background receipt folding"),
+  booleanSpec("hideJobNotifications", "Fold background notifications instead of showing individual cards"),
+  enumSpec("receiptPlacement", ["launch", "batch"], "Show tmux and subagent receipts under their launch or batch them at arrival"),
   booleanSpec("enabled", "Enable pi-tidy across the transcript"),
 ];
 
