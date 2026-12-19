@@ -147,7 +147,7 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   enumSpec("finalReplyBackground", ["off", "customMessageBg"], "Tint settled replies and shade fenced code separately (off for transparent)"),
   surfaceSpec("userMessageStyle", "Your message edge style (follows style when unset, or off for pi's default)"),
   booleanSpec("userMessageTopRule", "Continue a solid user frame’s top edge with dashes to the last column"),
-  booleanSpec("userMessageDashedBorder", "Dash all four sides of user frames and stop at the corners"),
+  booleanSpec("userMessageDashedBorder", "Dash the top and bottom of user rails or all four sides of user frames"),
   booleanSpec("userMessageFill", "Extend user message edges across the full width instead of hugging text"),
   enumSpec("userMessageAlign", ["left", "center", "right"], "Horizontal alignment of framed or railed user messages"),
   booleanSpec("userMessageTime", "Show message timestamp next to the user label or icon"),

@@ -169,6 +169,22 @@ export function cleanTranscriptRows(
     const raw = plain[row]!;
     const left = HANG_RE.exec(raw)![0].length;
     const edge = raw.slice(left).trimEnd();
+    // Dashed rails share their glyph with code rules. Only strip the pair
+    // marked as the start and end of the same user message, even without a label.
+    if (edge.startsWith("╌") && lines[row]!.includes("\x1b]133;A\x07")) {
+      for (let end = row + 1; end < lines.length; end++) {
+        if (lines[end]!.includes("\x1b]133;A\x07")) break;
+        if (!lines[end]!.includes("\x1b]133;C\x07")) continue;
+        if (plain[end]!.trimEnd() === raw.slice(0, left) + "╌".repeat(visibleWidth(edge))) {
+          dropped.add(row);
+          dropped.add(end);
+          trimRail(row + 1, end, left);
+          row = end;
+        }
+        break;
+      }
+      continue;
+    }
     if (LABELED_RULE_RE.test(edge)) {
       if (lines[row + 1]?.includes("\x1b]133;A\x07")) {
         for (let end = row + 1; end < lines.length; end++) {

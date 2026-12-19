@@ -552,7 +552,7 @@ export function patchContainerBoxes(
         )
           return cache.out;
 
-        const stroke = isUserMessage && live.userDashedBorder && !live.userOpen ? DASHED_FRAME : undefined;
+        const stroke = isUserMessage && live.userDashedBorder ? DASHED_FRAME : undefined;
         const header = showHeader
           ? messageHeader(
               theme,
