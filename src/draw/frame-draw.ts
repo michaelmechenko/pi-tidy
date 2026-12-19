@@ -255,6 +255,7 @@ export function alignedInset(spare: number, align: MessageAlign): number {
 
 const SOLID_FRAME = { horizontal: "─", vertical: "│" };
 export const DASHED_FRAME = { horizontal: "╌", vertical: "╎" };
+export const DOTTED_FRAME = { horizontal: "·", vertical: "┊" };
 
 /**
  * What a message's top edge says: who it is from and when. `split` sets a rule between
@@ -348,12 +349,13 @@ export function drawFrame(
   keepBg?: ReadonlySet<number>,
   open = railStyle(),
   stroke = SOLID_FRAME,
+  topColor = color,
 ): string[] {
   const inner = Math.max(2, width - 2);
   const bc = (s: string) => paint(theme, color, s);
   const side = open ? " " : bc(stroke.vertical);
   const rule = stroke.horizontal.repeat(open ? inner + 2 : inner);
-  const out: string[] = [bc(open ? rule : `╭${rule}╮`)];
+  const out: string[] = [paint(theme, topColor, open ? rule : `╭${rule}╮`)];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as string;
     const kept = keepBg?.has(i) ? line : stripBackgroundFills(line);

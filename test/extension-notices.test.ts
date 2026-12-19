@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getMarkdownTheme, initTheme, InteractiveMode, ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
 import { Container, Text, visibleWidth } from "@earendil-works/pi-tui";
+import { cleanTranscriptRows } from "../src/clean-copy.ts";
+import { getTheme } from "../src/theme-access.ts";
+import { dottedToolBorders } from "../src/live.ts";
 import { foldsOn } from "../src/fold-targets.ts";
 import { claimNotices, noteDelegateNotice, resetDelegateNotices } from "../src/turns/delegate-notices.ts";
 import { visibleText } from "../src/draw/frame-draw.ts";
@@ -441,4 +444,35 @@ test("batch placement switches live without stale claims, and Ctrl+O follows the
   assert.doesNotMatch(draw(), /job1 completed/);
   loadTidy(tidy, pi, { icons: false, style: "frame", groupOpen: true });
   assert.equal(draw(), original);
+});
+
+test("only recognized Intercom and subagent chat get dotted notice edges; status keeps its tone", () => {
+  const failure = { role: "custom", customType: "subagent-notify", display: true, content: "Background run\n\n··· detail ···",
+    details: { runs: [{ agent: "helper", status: "failed", runId: "run-2" }] } };
+  for (const style of ["frame", "rail"]) {
+    const { chat, add, host } = session([], [], { style });
+    host.session.extensionRunner.getMessageRenderer = () => () => new Text("native frame", 0, 0);
+    const peer = intercom();
+    for (const msg of [peer, failure, closeout, { ...peer, details: {} }]) {
+      add(msg);
+      const card = chat.children.at(-1)!;
+      const before = card.render(100);
+      dottedToolBorders.set(true);
+      try {
+        const rows = card.render(100);
+        if (msg !== peer && msg !== failure) {
+          assert.deepEqual(rows, before);
+          continue;
+        }
+        assert.ok(rows[0]!.includes("··"));
+        assert.equal(visibleWidth(rows[0]!), 100);
+        assert.ok(rows.at(-1)!.includes(getTheme()!.fg("muted", style === "rail" ? "·".repeat(100) : "╰" + "·".repeat(98) + "╯")));
+        if (msg === failure) assert.ok(rows[0]!.includes(getTheme()!.fg("error", "failed")));
+        const copied = cleanTranscriptRows(rows, 0, rows.length - 1).rows;
+        assert.deepEqual(copied.map(row => row?.text.trimEnd()), [undefined, msg === failure ? "··· detail ···" : "Please review.", undefined]);
+      } finally {
+        dottedToolBorders.set(false);
+      }
+    }
+  }
 });

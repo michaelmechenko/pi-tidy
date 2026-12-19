@@ -298,12 +298,14 @@ that only thinks and calls joins the group above it, its thought one of the grou
 
 ### User messages
 
-Markdown horizontal rules (`---`) inside user and assistant messages use hyphens at Pi's usual width. Message edges are solid (`─`), and styled code blocks have dashed borders (`╌`).
+Markdown horizontal rules (`---`) inside user and assistant messages use hyphens at Pi's usual width. By default, message edges are solid (`─`), and styled code blocks have dashed borders (`╌`).
 
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
 | `userMessageStyle` | `"rail"` | Your messages' own style: `frame`, `rail` or `off`. Unset, it follows `style`: see [Styles](#styles) | Always |
-| `userMessageAlign` | `"left"` | `"left"`, `"center"` or `"right"`. Aligns the whole frame or rail and its top label, not each line of text. Multiline text keeps its left inset | With `userMessageFill` only the label moves. `userMessageStyle: "off"` ignores it |
+| `userMessageAlign` | `"left"` | `"left"`, `"center"` or `"right"`. Aligns the whole frame or rail and its top label, not each line of text. Multiline text keeps its left inset | With `userMessageFill` this aligns only the label. `userMessageStyle: "off"` ignores it |
+| `userMessageCenterBody` | `false` | Center the wrapped text as one block. Shorter lines retain their indentation relative to the longest line. Set `userMessageAlign: "center"` to center the label too | `userMessageStyle: "rail"` and `userMessageFill: true` |
+| `userMessageTopColor` | `"inherit"` | Override just the user top edge with `warning`, `accent`, `dim` or `muted`. The label, time, text, sides and bottom keep their own colors | Any `userMessageStyle` but `off` |
 | `userMessageMaxWidth` | `"auto"` | The widest your message's text gets before it wraps, so its edges hug the narrower column: `"auto"` is the whole width, `0.7` is a fraction of it, `88` is a column count. Anything else falls back to `"auto"` | Any `userMessageStyle` but `off`. A label wider than the cap still widens the message to fit itself |
 | `userMessageTopRule` | `false` | Extend the top-right corner to the last column with `╌` in the user border color, without widening the frame | Compact `userMessageStyle: "frame"` with space on the right |
 | `userMessageDashedBorder` | `false` | Dash the top and bottom (`╌`) with `rail`, or all four sides (`╌`, `╎`) with rounded corners in `frame`. Takes precedence over `userMessageTopRule` | Any `userMessageStyle` but `off` |
@@ -329,7 +331,7 @@ See [Turn folding](#turn-folding) for what a fold keeps and how to open it.
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
 | `frameMessages` | `true` | Draws compaction, branch and custom messages, and your own `!` / `!!` commands, in `style` | A custom message drawn by another extension's own renderer keeps its rows inside the frame and loses its fill (see below). Recognized [extension receipts and messages](#extension-receipts-and-messages) use Tidy frames. Unknown Intercom formats keep their own frame. Does not affect your messages, the final reply or tool boxes: their styles are their own keys |
-| `messageBorderColors` | `{ "assistant": "border", "user": "border", "compaction": "customMessageLabel", "branch": "mdCode", "custom": "warning" }` | Border color per message kind, merged over the defaults | A `/skill` invocation is a user message and takes `user`; a `skill` key is no longer read. `assistant` colors the final reply's edges, its code blocks' rules and an opened run's line (the model's name in the top edge stays `accent`), and needs `finalReplyStyle` or `collapseTurns`. `user` colors every edge of your message, whatever its style, and your `!` commands. The rest need `frameMessages` |
+| `messageBorderColors` | `{ "assistant": "border", "user": "border", "compaction": "customMessageLabel", "branch": "mdCode", "custom": "warning" }` | Border color per message kind, merged over the defaults | A `/skill` invocation is a user message and takes `user`; a `skill` key is no longer read. `assistant` colors the final reply's edges, its code blocks' rules and an opened run's line (the model's name in the top edge stays `accent`), and needs `finalReplyStyle` or `collapseTurns`. `user` colors your message edges (unless overridden by `userMessageTopColor`) and your `!` commands. The rest need `frameMessages` |
 
 ### Tool folding
 
@@ -365,6 +367,7 @@ See [Turn folding](#turn-folding) for what a fold keeps and how to open it.
 
 | Key | Default | What it does | When it applies |
 |-----|---------|--------------|-----------------|
+| `dottedToolBorders` | `false` | Use muted dots (`·`, `┊`) for tool borders, guides in open tool groups and recognized Intercom and subagent messages. Overrides edge colors only, not labels, status or error text. No new boxes around folded receipts | Tool calls; chat notices need `frameMessages` |
 | `toolColors` | `{ "bash": "bashMode", "read": "toolTitle", "edit": "syntaxVariable", "write": "syntaxVariable", "grep": "syntaxOperator", "find": "syntaxOperator", "ls": "syntaxOperator", "mcp": "customMessageLabel" }` | Border color per tool, on success. Pending stays grey, errors red, unlisted tools take `accent`. The map **replaces** the defaults, so `{}` turns per-tool colors off | Tool boxes, and each tool's icon on a summary or group line |
 | `thinkingColor` | `"warning"` | Color of the brain, the `N thoughts` count and an expanded thinking box | Always, with grouping on or off |
 | `hexSwatches` | `true` | Puts a `●` in front of every color a message names, painted with that color (`● #7f849c`). Hex (3 to 8 digits, alpha dropped), `rgb()` / `rgba()` and `hsl()` / `hsla()` (spaces or commas) all count; named CSS colors do not, since `red` is an ordinary word, and neither do `#7250` and `#100`, which are pull requests (three digits all alike, like `#333`, are still a grey). Fenced blocks, inline code, links (label and URL) and thinking are left alone | Every message whose text tidy draws. `false` leaves the markdown exactly as pi rendered it |

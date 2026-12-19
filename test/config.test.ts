@@ -185,6 +185,18 @@ test("user message max width takes a fraction or a column count, and falls back 
   }
 });
 
+test("centering and dotted tools are opt-in, with an independent user top color", () => {
+  for (const value of [true, false, 1, "true", undefined]) {
+    const userMessageTopColor = value === true ? "warning" : "invalid";
+    withSettings({ tidy: { userMessageCenterBody: value, dottedToolBorders: value, userMessageTopColor } }, () => {
+      const config = loadConfig();
+      assert.equal(config.userMessageCenterBody, value === true);
+      assert.equal(config.dottedToolBorders, value === true);
+      assert.equal(config.userMessageTopColor, value === true ? "warning" : "inherit");
+    });
+  }
+});
+
 test("receipt batching and top rules are opt-in", () => {
   for (const [receiptPlacement, userMessageTopRule] of [["batch", true], ["launch", false], ["other", "false"], [undefined, undefined]]) {
     withSettings({ tidy: { receiptPlacement, userMessageTopRule } }, () => {

@@ -21,7 +21,7 @@ import { isAbsolute, resolve } from "node:path";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
 import * as codingAgent from "@earendil-works/pi-coding-agent";
 import { ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
-import { blankEdges, drawFrame, labeledTopBorder, outsideHyperlink, removeLeadingWord, sameLines, shortenPath, stripBackgroundFills, trimTrailingSpaces, visibleIndexOf, visibleText } from "../draw/frame-draw.ts";
+import { blankEdges, DOTTED_FRAME, drawFrame, labeledTopBorder, outsideHyperlink, removeLeadingWord, sameLines, shortenPath, stripBackgroundFills, trimTrailingSpaces, visibleIndexOf, visibleText } from "../draw/frame-draw.ts";
 import {
   composeNestedBody,
   hasNestedBody,
@@ -36,7 +36,7 @@ import { clipToWidth } from "../draw/frame-draw.ts";
 import { fileIcon, PATH_ARG_TOOLS, toolKindIcon } from "../draw/icons.ts";
 import { closeJobDetails, jobsForTool, setJobOptions } from "./background-jobs.ts";
 import { DEFAULT_BASH_RESULT_LINES } from "../config.ts";
-import { foldGroupsOnText, liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
+import { dottedToolBorders, foldGroupsOnText, liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
 import { foldKey, foldsOn, recordFoldOutput, withFolds, type FoldTarget } from "../fold-targets.ts";
 import { expandTurnForTool, hideTurnTool, railTurnTool, turnStore } from "../turns/turn-state.ts";
 import { joinBoxCorners, railRows, TURN_RAIL_BOX_CELLS, TURN_RAIL_CELLS } from "../turns/turn-view.ts";
@@ -46,7 +46,7 @@ import { getTheme, type ThemeLike } from "../theme-access.ts";
 import { CALL_PROMPT_CELLS } from "./command-text.ts";
 import { groupIsOpen, pinnedJoints, noteSetExpanded, planFor, setGroupOpenDefault } from "./tool-groups.ts";
 import { claimFoldedNotices, claimNotices, noticesForCall, noticeRows, toggleNotice } from "../turns/delegate-notices.ts";
-import { formatToolLine, groupGutter, setToolColors } from "./tool-lines.ts";
+import { formatToolLine, groupGutter, setToolColors, toolGuide } from "./tool-lines.ts";
 import {
   asToolPointer,
   fromToolPointer,
@@ -114,6 +114,7 @@ interface ToolBoxInternals extends GroupedTool {
   __frameCache?: {
     width: number;
     color: string;
+    theme: ThemeLike;
     expanded: boolean;
     /** `optionsRevision()` when it was built: every option a frame reads, in one number. */
     revision: number;
@@ -835,7 +836,7 @@ function composeFramedCallList(
     let listFills: ReadonlySet<number> | undefined;
     if (collapse) {
       const composed = composedNested(this, run, theme, { icons, width: sourceWidth - railCells, hovered: nestedFoldHover(this) });
-      const rail = `${theme.fg("borderMuted", "│")} `;
+      const rail = `${toolGuide(theme)} `;
       raw = composed.lines.map((line) => rail + line);
       nestedToggles = composed.toggles;
       listFills = new Set(composed.fills);
@@ -871,6 +872,7 @@ function composeFramedCallList(
       cache &&
       cache.width === w &&
       cache.color === color &&
+      cache.theme === theme &&
       cache.expanded === this.expanded &&
       cache.revision === revision &&
       cache.unframed === unframed &&
@@ -977,7 +979,9 @@ function composeFramedCallList(
       const bgRows = banded ?? (contentBg && titleShift
         ? new Set([...contentBg].map((row) => row - titleShift).filter((row) => row >= 0))
         : contentBg);
-      const framed = drawFrame(content, w, theme, color, bgRows);
+      const stroke = dottedToolBorders.get() && !unframed ? DOTTED_FRAME : undefined;
+      const edge = stroke ? "muted" : color;
+      const framed = drawFrame(content, w, theme, edge, bgRows, undefined, stroke);
       // A border that names a file carries a chip: the path is the one thing a reader
       // wants out of a write or edit box, and dragging its border for it is not obvious.
       const chipText = pathTitle && filePath && canCopyText() ? chipLabels(icons).copy : "";
@@ -985,7 +989,7 @@ function composeFramedCallList(
       const label = chipText
         ? `${clipToWidth(title, Math.max(1, w - 6 - visibleWidth(chipText) - 1), "…")} ${paintedChip}`
         : clipToWidth(title, Math.max(1, w - 6), "…");
-      if (title) framed[0] = labeledTopBorder(w, theme, color, label);
+      if (title) framed[0] = labeledTopBorder(w, theme, edge, label, "left", 1, undefined, undefined, stroke);
       // The chip is measured on the rows this component displays, not on this frame:
       // a group's header row and a turn's rail sit in front of it.
       this.__pathChip = chipText && visibleText(framed[0]!).includes(chipText) ? chipText : undefined;
@@ -1025,7 +1029,7 @@ function composeFramedCallList(
       for (const fold of this.__nestedFolds ?? []) targets.push(nestedFoldTarget(this, fold));
       withFolds(out, targets);
     }
-    if (cacheable) this.__frameCache = { width: w, color, expanded: this.expanded, revision, unframed, hovered, nestedToggles, raw, out, geometry };
+    if (cacheable) this.__frameCache = { width: w, color, theme, expanded: this.expanded, revision, unframed, hovered, nestedToggles, raw, out, geometry };
     return out;
   }
 

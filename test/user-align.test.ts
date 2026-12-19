@@ -4,6 +4,7 @@ import { initTheme, UserMessageComponent } from "@earendil-works/pi-coding-agent
 import { Container, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { patchContainerBoxes } from "../src/messages/message-frame.ts";
 import { cleanTranscriptRows } from "../src/clean-copy.ts";
+import { getTheme } from "../src/theme-access.ts";
 import { USER_MESSAGE_TIME } from "../src/messages/user-message.ts";
 import { visibleText } from "../src/draw/frame-draw.ts";
 
@@ -76,7 +77,8 @@ test("center positions the box and split label, not individual text rows", () =>
 });
 
 test("centered Markdown gets its native pointer coordinates; margins don't claim selection", () => {
-  for (const style of [{}, { userOpen: true }, { userDashedBorder: true }, { userOpen: true, userDashedBorder: true }]) for (const width of [45, 80]) {
+  for (const style of [{}, { userOpen: true }, { userDashedBorder: true }, { userOpen: true, userDashedBorder: true },
+    { userOpen: true, userDashedBorder: true, userFill: true, userCenterBody: true }]) for (const width of [45, 80]) {
     patchContainerBoxes(colors, { ...options, ...style, userAlign: "center", userMaxWidth: 18 });
     const message = new UserMessageComponent("First\nsecond");
     const child = message.children[0]!;
@@ -89,6 +91,10 @@ test("centered Markdown gets its native pointer coordinates; margins don't claim
     const x = rows[y]!.indexOf("second");
     const press = { type: "press", button: "left", x, y, screenX: x, screenY: y, width, height: rows.length, shift: false, alt: false, ctrl: false } as const;
     assert.equal(chat.handleMouse({ ...press, x: 0 }), undefined);
+    if (style.userCenterBody) {
+      assert.equal(x, Math.floor((width - 6) / 2));
+      assert.equal(chat.handleMouse({ ...press, x: x + 6 }), undefined);
+    }
     assert.equal(chat.handleMouse(press)?.target.component, child);
     const native = child.render(18).map(visibleText);
     const at = native.findIndex((row) => row.includes("second"));
@@ -228,5 +234,54 @@ test("dashes are user decoration, not label text or literal boxes", () => {
   assert.deepEqual(rows.map(visibleText), ["╭╌╌╌╌╌╌╌╮", "╎ hello ╎", "╰╌╌╌╌╌╌╌╯"]);
   assert.equal(cleanTranscriptRows(rows, 1, 1).rows[0]?.text.trimEnd(), "hello");
   assert.equal(cleanTranscriptRows(rows.map(visibleText), 0, 2).changed, false);
+  patchContainerBoxes(colors, options);
+});
+
+test("full rails center one block, retaining authored indentation, wrapping and copy offsets", () => {
+  const message = new UserMessageComponent("  界面\n\n    second\n  ╌ ···");
+  const base = { includeUser: true, userAlign: "center" as const, userOpen: true, userFill: true, userMaxWidth: 18 };
+  for (const userDashedBorder of [true, false]) for (const width of [41, 80, 12, 53]) {
+    const opts = { ...base, userDashedBorder };
+    patchContainerBoxes(colors, opts);
+    const normal = message.render(width);
+    const plain = normal.slice(1, -1).map(row => visibleText(row).trimEnd());
+    const widest = Math.max(...plain.map(visibleWidth)) - 2;
+    const left = Math.max(2, Math.floor((width - widest) / 2));
+    patchContainerBoxes(colors, { ...opts, userCenterBody: true });
+    const centered = message.render(width);
+    assert.equal(message.render(width), centered);
+    assert.ok(centered.every(row => visibleWidth(row) === width));
+    assert.equal(centered[0], normal[0]);
+    assert.equal(centered.at(-1), normal.at(-1));
+    const expected = plain.map(line => line.slice(2));
+    assert.deepEqual(centered.slice(1, -1).map(row => visibleText(row).trimEnd()), expected.map(line => line && " ".repeat(left) + line));
+    const copy = cleanTranscriptRows(centered, 1, centered.length - 2).rows;
+    assert.deepEqual(copy.map(row => row?.text.trimEnd()), expected);
+    assert.equal(cleanTranscriptRows(centered, 1, 1).rows[0]?.leftTrim, left);
+    patchContainerBoxes(colors, opts);
+    assert.deepEqual(message.render(width), normal);
+  }
+});
+
+test("only the user top rule changes color, including split, narrow and unlabeled rails", () => {
+  const message = new UserMessageComponent("test");
+  (message as any)[USER_MESSAGE_TIME] = new Date(2025, 0, 1, 12, 34).getTime();
+  const theme = getTheme()!;
+  for (const width of [9, 70, 71]) for (const userLabel of ["user", ""]) {
+    const opts = { includeUser: true, userOpen: true, userFill: true, userDashedBorder: true, userCenterBody: true,
+      userLabel, userAlign: "center" as const, headerStyle: "split" as const, timeFormat: "HH:mm" };
+    patchContainerBoxes(colors, opts);
+    const before = message.render(width);
+    patchContainerBoxes(colors, { ...opts, userTopColor: "warning" });
+    const after = message.render(width);
+    assert.equal(after[0], before[0]!.replaceAll(theme.fg(colors.user, "╌").split("╌")[0]!, theme.fg("warning", "╌").split("╌")[0]!));
+    assert.deepEqual(after.slice(1), before.slice(1));
+    const top = visibleText(after[0]!);
+    assert.equal(visibleWidth(top), width);
+    if (userLabel && width > 20) {
+      const match = /^(╌+) user ╌╌ 12:34 (╌+)$/.exec(top)!;
+      assert.ok([0, 1].includes(match[2]!.length - match[1]!.length));
+    }
+  }
   patchContainerBoxes(colors, options);
 });

@@ -83,6 +83,9 @@ export type Style = "frame" | "rail";
 // and in code that draws boxes on its own, a box is closed.
 export const chromeStyle = liveSlot<Style>("style", "frame");
 
+/** Only tool chrome and recognized agent conversations; never the turn or reply. */
+export const dottedToolBorders = liveSlot("dotted-tool-borders", false);
+
 /**
  * An agent run is in flight: `agent_start` … `agent_end`/`agent_settled`. This
  * is the only signal about pi's work that cannot go stale, so the thinking rows

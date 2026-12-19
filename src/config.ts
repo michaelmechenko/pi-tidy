@@ -15,6 +15,8 @@ export interface MessageBorderColors {
   custom: string;
 }
 
+export const USER_TOP_COLORS = ["inherit", "warning", "accent", "dim", "muted"] as const;
+
 export interface TidyConfig {
   enabled: boolean;
   highlightBash: boolean;
@@ -44,6 +46,12 @@ export interface TidyConfig {
    * hugging its text. The text still wraps at `userMessageMaxWidth`.
    */
   userMessageFill: boolean;
+  /** Center the wrapped block between full-width user rails. */
+  userMessageCenterBody: boolean;
+  /** Color only the user top rule, inheriting the user border by default. */
+  userMessageTopColor: typeof USER_TOP_COLORS[number];
+  /** Muted dots on tool borders, tool guides and agent conversations. */
+  dottedToolBorders: boolean;
   /** Continue a compact frame's top edge to the last column. */
   userMessageTopRule: boolean;
   /** Dash user message edges (top and bottom only for rails). */
@@ -199,6 +207,9 @@ const DEFAULTS: TidyConfig = {
   userMessageAlign: "left",
   userMessageMaxWidth: "auto",
   userMessageFill: false,
+  userMessageCenterBody: false,
+  userMessageTopColor: "inherit",
+  dottedToolBorders: false,
   userMessageTopRule: false,
   userMessageDashedBorder: false,
   userMessageLabel: "",
@@ -322,6 +333,9 @@ export function parseConfig(toolbox: any): TidyConfig {
     userMessageStyle: surfaceStyle(toolbox?.userMessageStyle) ?? style,
     userMessageAlign: toolbox?.userMessageAlign === "center" || toolbox?.userMessageAlign === "right" ? toolbox.userMessageAlign : DEFAULTS.userMessageAlign,
     userMessageMaxWidth: userMaxWidth(toolbox?.userMessageMaxWidth),
+    userMessageCenterBody: toolbox?.userMessageCenterBody === true,
+    userMessageTopColor: USER_TOP_COLORS.includes(toolbox?.userMessageTopColor) ? toolbox.userMessageTopColor : DEFAULTS.userMessageTopColor,
+    dottedToolBorders: toolbox?.dottedToolBorders === true,
     userMessageTopRule: toolbox?.userMessageTopRule === true,
     userMessageDashedBorder: toolbox?.userMessageDashedBorder === true,
     userMessageFill: typeof toolbox?.userMessageFill === "boolean" ? toolbox.userMessageFill : DEFAULTS.userMessageFill,

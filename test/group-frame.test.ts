@@ -24,7 +24,9 @@ import { foldsOn } from "../src/fold-targets.ts";
 import { chipLabels } from "../src/turns/code-blocks.ts";
 import { patchToolBoxFrames } from "../src/frame.ts";
 import { resetGroups, summaryFor, THOUGHT_LIVE_MS } from "../src/tools/tool-groups.ts";
-import { tidyEnabled, agentRunning } from "../src/live.ts";
+import { cleanTranscriptRows } from "../src/clean-copy.ts";
+import { getTheme } from "../src/theme-access.ts";
+import { chromeStyle, dottedToolBorders, tidyEnabled, agentRunning } from "../src/live.ts";
 import { connectJobs, resetJobs, type EventBusLike } from "../src/tools/background-jobs.ts";
 
 initTheme("dark");
@@ -1197,4 +1199,63 @@ test("a job's matched lines and its opened body hang on its arguments' column", 
   assert.ok(body, lines.join("\n"));
   // The column every opened call's body takes: pi pads a tool's output by one cell.
   assert.equal(body.indexOf("Started"), column(lines) + 1, lines.join("\n"));
+});
+
+test("dotted tool guides follow the call and its output, not thinking or fold arrows", () => {
+  patchToolBoxFrames(OPTIONS);
+  const { chat } = threeBash();
+  assert.ok(click(chat, "3 calls"));
+  const before = frame(chat);
+  dottedToolBorders.set(true);
+  try {
+    const dotted = frame(chat);
+    assert.deepEqual(dotted, before.map(line => line.replace("│ bash", "┊ bash")));
+    assert.ok(click(chat, "bash ✓  pwd"));
+    const rows = chat.render(W);
+    const opened = rows.find(row => strip(row).includes("├·bash"));
+    assert.ok(opened?.includes(getTheme()!.fg("muted", "├·")));
+    const body = rows.findIndex(row => strip(row).includes("/tmp"));
+    assert.ok(rows[body]!.includes(getTheme()!.fg("muted", "┊")));
+    assert.equal(cleanTranscriptRows(rows, body, body).rows[0]?.text.trim(), "/tmp");
+    const guide = getTheme()!.fg("muted", "┊");
+    const nested = [` ${guide}     ${guide}   ···`, " ┊   literal"];
+    assert.deepEqual(cleanTranscriptRows(nested, 0, 1).rows, [
+      { text: "  ···", leftTrim: 9 },
+      { text: " ┊   literal", leftTrim: 0 },
+    ]);
+    assert.ok(click(chat, "/tmp", 6));
+    assert.deepEqual(frame(chat), dotted);
+  } finally {
+    dottedToolBorders.set(false);
+  }
+  assert.deepEqual(frame(chat), before);
+});
+
+test("muted dots change only standalone tool edges and keep paths and literal dots copyable", () => {
+  patchToolBoxFrames({ ...OPTIONS, groupTools: false });
+  const previous = chromeStyle.get();
+  try {
+    for (const style of ["frame", "rail"] as const) {
+      chromeStyle.set(style);
+      for (const { component } of [edit("/tmp/a·b.ts"), bash("false", "failure", { isError: true }), bash("sleep", "", { partial: true })]) {
+        dottedToolBorders.set(false);
+        const normal = component.render(W);
+        dottedToolBorders.set(true);
+        const dotted = component.render(W);
+        assert.equal(dotted.length, normal.length);
+        assert.ok(dotted[0]!.includes("··"), strip(dotted[0]!));
+        assert.ok(dotted.at(-1)!.includes(getTheme()!.fg("muted", style === "rail" ? "·".repeat(W) : "╰" + "·".repeat(W - 2) + "╯")));
+        assert.deepEqual(dotted.slice(1, -1).map(strip), normal.slice(1, -1).map(s => strip(s).replace(/^│(.*)│$/, "┊$1┊")));
+        const copied = cleanTranscriptRows(dotted, 0, dotted.length - 1).rows;
+        if (strip(dotted[0]!).includes("/tmp/")) assert.ok(copied[0]?.text.includes("/tmp/a·b.ts"));
+        else assert.equal(copied[0], null);
+        assert.equal(copied.at(-1), null);
+        assert.equal(cleanTranscriptRows(dotted.map(strip), 0, dotted.length - 1).changed, false);
+      }
+    }
+  } finally {
+    dottedToolBorders.set(false);
+    chromeStyle.set(previous);
+    patchToolBoxFrames(OPTIONS);
+  }
 });

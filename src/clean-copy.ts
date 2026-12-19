@@ -30,8 +30,8 @@
  */
 
 import { sliceByColumn, stripTerminalSequences, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
-import { liveSlot, tidyEnabled } from "./live.ts";
-import { DASHED_FRAME } from "./draw/frame-draw.ts";
+import { dottedToolBorders, liveSlot, tidyEnabled } from "./live.ts";
+import { DASHED_FRAME, DOTTED_FRAME } from "./draw/frame-draw.ts";
 import { USER_RAIL_GLYPH } from "./messages/user-message.ts";
 import { CHIP_LABELS, COPY_CHIP, COPIED_CHIP, isOpenRule, isRuleOnly, RULE_GLYPH } from "./turns/code-blocks.ts";
 
@@ -110,6 +110,11 @@ export function cleanTranscriptRows(
   /** A rail's rows: the columns in front of the text, up to and with its inset. */
   const railRows = new Map<number, number>();
 
+  function trimFrame(start: number, end: number, left: number, side: string): void {
+    const inset = plain.slice(start, end).every(line => line.startsWith(side + " ", left)) ? 1 : 0;
+    for (let inner = start; inner < end; inner++) frameRows.set(inner, { left, inset, side });
+  }
+
   // Rounded frames. Edges pair by width and column; a frame inside another pairs first.
   const open: Array<{ row: number; width: number; left: number; dashed: boolean }> = [];
   for (let row = 0; row < plain.length; row++) {
@@ -133,10 +138,7 @@ export function cleanTranscriptRows(
       const label = top.dashed ? undefined : edgeLabel(plain[top.row]!.slice(top.left).trimEnd());
       if (label) labelRows.set(top.row, { text: label.text, leftTrim: top.left + label.offset });
       else dropped.add(top.row);
-      const body = plain.slice(top.row + 1, row).map((text) => text.slice(left));
-      const side = top.dashed ? DASHED_FRAME.vertical : USER_RAIL_GLYPH;
-      const inset = body.every((text) => text.startsWith(`${side} `)) ? 1 : 0;
-      for (let inner = top.row + 1; inner < row; inner++) frameRows.set(inner, { left, inset, side });
+      trimFrame(top.row + 1, row, left, top.dashed ? DASHED_FRAME.vertical : USER_RAIL_GLYPH);
     }
   }
 
@@ -164,21 +166,51 @@ export function cleanTranscriptRows(
   // Rails. A user message carries its start marker on the header itself; only a
   // reply starts its zone on the following row. The end can be a code rule.
   const tops: Array<{ row: number; width: number; left: number }> = [];
+  const dots = dottedToolBorders.get();
+  // Dotted tool and notice boxes never nest (grouped calls drop their
+  // borders). Pair painted edges, not literal dots or a path's middle dots.
+  let dotted: { row: number; width: number; left: number; frame: boolean } | undefined;
   for (let row = 0; row < plain.length; row++) {
     if (dropped.has(row) || frameRows.has(row) || labelRows.has(row)) continue;
     const raw = plain[row]!;
     const left = HANG_RE.exec(raw)![0].length;
     const edge = raw.slice(left).trimEnd();
-    // Dashed rails share their glyph with code rules. Only strip the pair
-    // marked as the start and end of the same user message, even without a label.
-    if (edge.startsWith("╌") && lines[row]!.includes("\x1b]133;A\x07")) {
+    // A body row is indented further than its rule, even if its only text is dots.
+    if (dots && (!dotted || left <= dotted.left) && /^[╭╰├]?·/.test(edge) && /\x1b\[[\d;]+m[╭╰├]?·/.test(lines[row]!)) {
+      const width = visibleWidth(edge);
+      const frame = edge.endsWith("╮") || edge.endsWith("╯");
+      if (dotted && dotted.left === left && dotted.width === width && dotted.frame === frame &&
+          (frame ? /^[╰├]·+╯$/ : /^·+$/).test(edge)) {
+        const top = dotted.row;
+        dotted = undefined;
+        dropped.add(row);
+        const title = plain[top]!.slice(left).trimEnd().replace(/^[╭├]?·+|·+╮?$/g, run => run.replaceAll("·", "─"));
+        const label = edgeLabel(title);
+        if (label) labelRows.set(top, { text: label.text, leftTrim: left + label.offset });
+        else dropped.add(top);
+        if (frame) trimFrame(top + 1, row, left, DOTTED_FRAME.vertical);
+        else trimRail(top + 1, row, left);
+        continue;
+      }
+      if (edge.endsWith("╮") || (edge.startsWith("·") && edge.endsWith("·"))) {
+        dotted = { row, width, left, frame };
+        continue;
+      }
+    }
+    // User rails pair by zone, even without a label. Dashed rules also
+    // occur in code, so never infer a user rail from the glyph alone.
+    const userStart = lines[row]!.includes("\x1b]133;A\x07");
+    // A centered body ends its extra padding with a background reset.
+    // Count that margin, not spaces the user typed inside the box.
+    const margin = userStart && /^( +)\x1b\[49m /.exec(lines[row + 1] ?? "")?.[1];
+    if (userStart && (edge.startsWith("╌") || (margin && edge.startsWith("─")))) {
       for (let end = row + 1; end < lines.length; end++) {
         if (lines[end]!.includes("\x1b]133;A\x07")) break;
         if (!lines[end]!.includes("\x1b]133;C\x07")) continue;
-        if (plain[end]!.trimEnd() === raw.slice(0, left) + "╌".repeat(visibleWidth(edge))) {
+        if (plain[end]!.trimEnd() === raw.slice(0, left) + edge[0]!.repeat(visibleWidth(edge))) {
           dropped.add(row);
           dropped.add(end);
-          trimRail(row + 1, end, left);
+          trimRail(row + 1, end, margin ? margin.length - 1 : left);
           row = end;
         }
         break;
@@ -254,6 +286,21 @@ export function cleanTranscriptRows(
     const cut = railRows.get(row);
     if (cut !== undefined) {
       rows.push(withoutChip({ text: text.slice(cut), leftTrim: cut }));
+      changed = true;
+      continue;
+    }
+    // Group guides are painted separately from tool output. Never strip
+    // an unpainted glyph from a pasted transcript.
+    const guide = dots && /^[│ ]*(?=┊ |├·)/.exec(text);
+    if (guide) {
+      // An expanded nested call can carry a second guide after the column pad.
+      const painted = /\x1b\[[\d;]+m(?:├·\x1b\[39m|┊\x1b\[39m(?: +\x1b\[[\d;]+m┊\x1b\[39m)? )/.exec(lines[row]!);
+      if (!painted) {
+        rows.push({ text, leftTrim: 0 });
+        continue;
+      }
+      const leftTrim = guide[0].length + stripTerminalSequences(painted[0]).length;
+      rows.push({ text: text.slice(leftTrim), leftTrim });
       changed = true;
       continue;
     }
