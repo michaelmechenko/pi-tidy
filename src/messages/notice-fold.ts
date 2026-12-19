@@ -1,5 +1,4 @@
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { clipToWidth, DOTTED_FRAME } from "../draw/frame-draw.ts";
+import { clipToWidth } from "../draw/frame-draw.ts";
 import type { ThemeLike } from "../theme-access.ts";
 import { compactNotices, tidyEnabled } from "../live.ts";
 import { noticeFrames } from "../turns/delegate-notices.ts";
@@ -39,9 +38,7 @@ export function noticeSummary(run: NoticeRun, theme: ThemeLike, width: number, u
   const title = `${run.open ? "▾" : "▸"} ${run.notice.kind} ×${run.count}`;
   const flags = [unverified && "unverified", run.requested && "reply requested"].filter(Boolean).join(" · ");
   const line = theme.fg("muted", title) + (flags ? theme.fg("warning", " · " + flags) : "");
-  const spare = width - visibleWidth(line);
-  if (spare < 2) return clipToWidth(line, width);
-  return line + theme.fg("muted", " " + DOTTED_FRAME.horizontal.repeat(spare - 1));
+  return clipToWidth(line, width);
 }
 
 /** Walk the actual chat backwards: a streaming reply may have an entry spliced

@@ -690,7 +690,7 @@ test("the final frame takes the assistant color and the time format", () => {
   }
 });
 
-test("blue dots replace only the settled reply top, including split and joined headers", () => {
+test("theme-colored dashes replace only the settled reply top, including split and joined headers", () => {
   for (const replyStyle of ["rail", "frame"] as const) {
     const { chat } = fixture();
     const options = turnOptions.get();
@@ -700,15 +700,17 @@ test("blue dots replace only the settled reply top, including split and joined h
       const top = before.findIndex(line => line.includes("claude-sonnet-4-5"));
       turnOptions.set({ ...turnOptions.get(), finalReplyDottedTop: true });
       const after = chat.render(W);
-      assert.match(after[top]!, /\x1b\[38;(?:2;96;165;250|5;75)m[╭·]·/);
-      assert.equal(visibleText(after[top]!), visibleText(before[top]!).replaceAll("─", "·"));
+      const theme = getTheme()!;
+      assert.ok(after[top]!.includes(theme.fg("syntaxType", replyStyle === "frame" ? "╭╌╌ " : "╌╌╌ ")));
+      assert.ok(after[top]!.includes(theme.fg("syntaxType", "╌╌")), "split separator follows the top rule");
+      assert.equal(visibleText(after[top]!), visibleText(before[top]!).replaceAll("─", "╌"));
       assert.deepEqual(after.slice(0, top), before.slice(0, top));
       assert.deepEqual(after.slice(top + 1), before.slice(top + 1));
       assert.deepEqual(cleanTranscriptRows(after, top, after.length - 1), cleanTranscriptRows(before, top, before.length - 1));
       click(chat, line => line.includes("took"));
       const opened = chat.render(W);
       const joined = opened.findIndex(line => line.includes("claude-sonnet-4-5"));
-      assert.match(visibleText(opened[joined]!), /^├·/);
+      assert.match(visibleText(opened[joined]!), /^├╌/);
       const cleaned = cleanTranscriptRows(opened, joined, opened.length - 1).rows;
       assert.equal(cleaned[0], null);
       assert.equal(cleaned.at(-1), null);

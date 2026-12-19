@@ -120,7 +120,7 @@ test("user alignment accepts center and right, otherwise defaults left", () => {
   }
 });
 
-test("dotted reply headers and compact notices are independent and opt-in", () => {
+test("dashed reply headers and compact notices are independent and opt-in", () => {
   for (const key of ["finalReplyDottedTop", "compactNotices"] as const) {
     for (const value of [undefined, "true", false, true]) {
       withSettings({ tidy: { [key]: value } }, () => {

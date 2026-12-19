@@ -8,8 +8,8 @@ What changed in each released version of pi-tidy (published as
 
 ### Added
 
-- `finalReplyDottedTop` draws a blue dotted top edge above settled replies.
-- `compactNotices` keeps the latest chat or plan preview until the assistant replies and folds earlier notices into expandable counts. `dottedToolBorders` now includes plan previews.
+- `finalReplyDottedTop` draws a dashed top edge above settled replies using the theme’s `syntaxType` color.
+- `compactNotices` keeps the latest chat or plan preview until the assistant replies and folds earlier notices into expandable counts without trailing dots. `dottedToolBorders` now includes plan previews.
 - Combine `userMessageStyle: "rail"` with `userMessageDashedBorder: true` for dashed lines above and below your message without corners or sides.
 - With `groupOpen: true`, set `foldGroupsOnText: true` to fold completed calls and thinking at each assistant progress update without hiding the update itself.
 - Set `userMessageLabel: "user"` to show `user` and the send time in your message's top edge, even with icons off. The default is still an empty label.

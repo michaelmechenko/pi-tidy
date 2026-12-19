@@ -68,7 +68,7 @@ export interface TidyConfig {
   finalReplyStyle: FinalReplyStyle;
   /** Optional theme background for the body of a drawn final reply. */
   finalReplyBackground: FinalReplyBackground;
-  /** Blue dotted top rule on settled replies only. */
+  /** Dashed top rule in the theme’s syntaxType color on settled replies only. */
   finalReplyDottedTop: boolean;
   /** `auto`, or a pattern of `YYYY M MM D DD H HH mm ss` and literal text. */
   messageTimeFormat: string;

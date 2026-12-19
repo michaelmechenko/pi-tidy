@@ -1,5 +1,5 @@
 import { Box, Container, Markdown, MouseRegion, Text, sliceByColumn, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { clipToWidth, DOTTED_FRAME, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText, withBaseBackground } from "../draw/frame-draw.ts";
+import { clipToWidth, DASHED_FRAME, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText, withBaseBackground } from "../draw/frame-draw.ts";
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
@@ -617,8 +617,8 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   if (header) noteSummary(turn);
   const line = header ? (hovered ? hoverBand(summaryLine(turn, theme, width, true), width, theme) : summaryLine(turn, theme, width)) : "";
   const color = options.assistantColor;
-  const stroke = options.finalReplyDottedTop ? DOTTED_FRAME : undefined;
-  const topColor = stroke ? "#60a5fa" : color;
+  const stroke = options.finalReplyDottedTop ? DASHED_FRAME : undefined;
+  const topColor = stroke ? "syntaxType" : color;
   const replyHeader = framed
     ? messageHeader(
         theme,

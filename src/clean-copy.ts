@@ -103,11 +103,11 @@ export function cleanTranscriptRows(
   endRow: number,
 ): { rows: CleanedRow[]; changed: boolean } {
   const plain = lines.map((line) => stripTerminalSequences(line));
-  // A dotted reply still pairs with a solid footer. Require the painted label
-  // and Pi's answer zone so a notice footer or literal dots stay untouched.
-  function dottedReply(row: number, edge: string, frame: boolean): boolean {
-    return (frame ? /^[╭├]·+ .+ ·+╮$/ : /^[├·]·+ .+ ·+$/).test(edge)
-      && /\x1b\[[\d;]+m[╭├]?·/.test(lines[row]!)
+  // A dashed reply top still pairs with a solid footer. Require the painted
+  // header and Pi's answer zone to distinguish it from user and code rules.
+  function dashedReply(row: number, edge: string, frame: boolean): boolean {
+    return (frame ? /^[╭├]╌+ .+ ╌+╮$/ : /^[├╌]╌+ .+ ╌+$/).test(edge)
+      && /\x1b\[[\d;]+m[╭├]?╌/.test(lines[row]!)
       && !!lines[row + (frame ? 2 : 1)]?.includes("\x1b]133;A\x07");
   }
   const dropped = new Set<number>();
@@ -134,7 +134,7 @@ export function cleanTranscriptRows(
     const topEdge = userStart ? edge.replace(/╮╌+$/, "╮") : edge;
     // Only marked user frames own dashed edges. Leave literal boxes alone.
     const dashed = userStart && topEdge.startsWith("╭╌") && topEdge.endsWith("╌╮");
-    if (dashed || FRAME_OPEN_RE.test(topEdge) || dottedReply(row, topEdge, true)) {
+    if (dashed || FRAME_OPEN_RE.test(topEdge) || dashedReply(row, topEdge, true)) {
       open.push({ row, width: visibleWidth(topEdge), left, dashed });
     } else if (open.length) {
       const top = open[open.length - 1]!;
@@ -183,8 +183,7 @@ export function cleanTranscriptRows(
     const left = HANG_RE.exec(raw)![0].length;
     const edge = raw.slice(left).trimEnd();
     // A body row is indented further than its rule, even if its only text is dots.
-    const reply = dottedReply(row, edge, false);
-    if (dots && !reply && (!dotted || left <= dotted.left) && /^[╭╰├]?·/.test(edge) && /\x1b\[[\d;]+m[╭╰├]?·/.test(lines[row]!)) {
+    if (dots && (!dotted || left <= dotted.left) && /^[╭╰├]?·/.test(edge) && /\x1b\[[\d;]+m[╭╰├]?·/.test(lines[row]!)) {
       const width = visibleWidth(edge);
       const frame = edge.endsWith("╮") || edge.endsWith("╯");
       if (dotted && dotted.left === left && dotted.width === width && dotted.frame === frame &&
@@ -225,7 +224,7 @@ export function cleanTranscriptRows(
       }
       continue;
     }
-    if (reply || LABELED_RULE_RE.test(edge)) {
+    if (LABELED_RULE_RE.test(edge) || dashedReply(row, edge, false)) {
       if (lines[row + 1]?.includes("\x1b]133;A\x07")) {
         for (let end = row + 1; end < lines.length; end++) {
           if (end > row + 1 && lines[end]!.includes("\x1b]133;A\x07")) break;
@@ -309,13 +308,6 @@ export function cleanTranscriptRows(
       }
       const leftTrim = guide[0].length + stripTerminalSequences(painted[0]).length;
       rows.push({ text: text.slice(leftTrim), leftTrim });
-      changed = true;
-      continue;
-    }
-    // Summary fill is a separate painted span. Keep the count and any flags.
-    if (/^[▸▾] (?:subagent_chat|intercom_message|plan_complete|plan_todo_list) ×\d+/.test(text)
-        && /\x1b\[[\d;]+m ·+\x1b\[39m/.test(lines[row]!)) {
-      rows.push({ text: text.replace(/ ·+ *$/, ""), leftTrim: 0 });
       changed = true;
       continue;
     }

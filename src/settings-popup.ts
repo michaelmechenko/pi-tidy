@@ -147,7 +147,7 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   numberSpec("diffLines", [0, 3, 5, 10, 20, 40], "Collapsed split-diff body height in rows"),
   numberSpec("diffContext", [0, 1, 2, 3, 4], "Unchanged context lines kept on each side of an edit change (0–4)"),
   surfaceSpec("finalReplyStyle", "Final reply style: rail (top and bottom rules), frame, or off for pi's default. Follows style when unset"),
-  booleanSpec("finalReplyDottedTop", "Blue dotted top edge on settled replies"),
+  booleanSpec("finalReplyDottedTop", "Dashed top edge in the theme’s syntaxType color on settled replies"),
   enumSpec("finalReplyBackground", ["off", "customMessageBg"], "Tint settled replies and shade fenced code separately (off for transparent)"),
   surfaceSpec("userMessageStyle", "Your message edge style (follows style when unset, or off for pi's default)"),
   booleanSpec("userMessageTopRule", "Continue a solid user frame’s top edge with dashes to the last column"),

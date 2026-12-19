@@ -215,11 +215,11 @@ for (const replay of [false, true]) test(`compact chat keeps the latest preview 
   }
   const first = chat.children.at(-5)!;
   const preview = draw().split("Running.").at(-1)!;
-  assert.match(preview, /▸ subagent_chat ×4 ·+\n·· From subagent-chat-one.*·\n +progress-5\n·+/);
+  assert.match(preview, /▸ subagent_chat ×4\n·· From subagent-chat-one.*·\n +progress-5\n·+/);
   assert.doesNotMatch(preview, /progress-[1-4]/);
   const summary = first.render(48);
   assert.equal(summary.length, 1);
-  assert.equal(visibleWidth(summary[0]!), 48);
+  assert.equal(visibleText(summary[0]!), "▸ subagent_chat ×4");
   assert.equal(cleanTranscriptRows(summary, 0, 0).rows[0]?.text, "▸ subagent_chat ×4");
   assert.ok(visibleWidth(first.render(9)[0]!) <= 9);
   assert.equal(cleanTranscriptRows(["▸ subagent_chat ×4 ···"], 0, 0).changed, false);
@@ -227,11 +227,12 @@ for (const replay of [false, true]) test(`compact chat keeps the latest preview 
   assert.match(draw(), /×4[\s\S]*progress-5/);
   add(followUp);
   const closed = draw();
-  assert.match(closed, /▸ subagent_chat ×5 ·+/);
+  assert.match(closed, /▸ subagent_chat ×5$/m);
   assert.doesNotMatch(closed, /progress-|From subagent/);
   assert.equal(foldsOn(first.render(80)).length, 1);
   foldsOn(first.render(80))[0]!.toggle();
   const opened = draw();
+  assert.match(opened, /▾ subagent_chat ×5$/m);
   assert.deepEqual(opened.match(/progress-\d/g), messages.map((_, i) => "progress-" + (i + 1)));
   assert.ok((first as any).handleMouse({ type: "click", button: "left", y: 0 }).handled);
   assert.equal(draw(), closed);
@@ -255,11 +256,11 @@ test("compact notices separate senders, kinds, unknown messages and receipt batc
   const preview = draw();
   assert.equal(preview.match(/subagent_chat ×1/g)?.length, 3, preview);
   assert.match(preview, /fallback/);
-  assert.match(preview, /intercom_message ×1 · unverified · reply requested/);
+  assert.match(preview, /intercom_message ×1 · unverified · reply requested$/m);
   assert.match(preview, /plan_todo_list ×1[\s\S]*╭· Plan complete ·+╮[\s\S]*Shipped/);
   assert.match(preview, /2 tmux/);
   add(followUp);
-  assert.match(draw(), /plan_complete ×1 ·+/);
+  assert.match(draw(), /plan_complete ×1$/m);
   assert.doesNotMatch(draw(), /Shipped/);
 });
 
@@ -270,10 +271,10 @@ test("a UI closeout folds before streaming text and opens even with a single bod
   add({ ...closeout, data: { text: "Plan complete: ready" } });
   assert.match(draw(), /╭· Plan complete ·+╮[\s\S]*ready/);
   host.streamingComponent.lastMessage = followUp;
-  assert.match(draw(), /▸ plan_complete ×1 ·+\nstreaming/);
+  assert.match(draw(), /▸ plan_complete ×1\nstreaming/);
   const card = chat.children.at(-2) as any;
   assert.ok(card.handleMouse({ type: "click", button: "left", y: 0 }).handled);
-  assert.match(draw(), /▾ plan_complete ×1[\s\S]*ready/);
+  assert.match(draw(), /▾ plan_complete ×1\n[\s\S]*ready/);
   foldsOn(card.render(80))[0]!.toggle();
   assert.doesNotMatch(draw(), /ready/);
 });
