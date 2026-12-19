@@ -46,7 +46,7 @@ export interface TidyConfig {
   userMessageFill: boolean;
   /** Continue a compact frame's top edge to the last column. */
   userMessageTopRule: boolean;
-  /** Dash all four sides of the user frame instead of extending its top edge. */
+  /** Dash user message edges (top and bottom only for rails). */
   userMessageDashedBorder: boolean;
   /** Optional text in the top edge, also shown with icons off. */
   userMessageLabel: string;

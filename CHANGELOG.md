@@ -8,6 +8,7 @@ What changed in each released version of pi-tidy (published as
 
 ### Added
 
+- Combine `userMessageStyle: "rail"` with `userMessageDashedBorder: true` for dashed lines above and below your message without corners or sides.
 - With `groupOpen: true`, set `foldGroupsOnText: true` to fold completed calls and thinking at each assistant progress update without hiding the update itself.
 - Set `userMessageLabel: "user"` to show `user` and the send time in your message's top edge, even with icons off. The default is still an empty label.
 - Markdown horizontal rules inside user and assistant messages now use hyphens instead of solid lines, so they stand apart from message and code borders.
