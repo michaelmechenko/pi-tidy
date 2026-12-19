@@ -173,18 +173,22 @@ test("TidySettingsPopup renders within width and height bounds, filters, preview
     assert.equal(readFileSync(join(dir, "settings.json"), "utf-8"), beforeDisk, "cancel leaves settings.json unchanged");
   }));
 
-test("the settings popup previews and saves center alignment and the reply tint", () =>
+test("the settings popup previews and saves user layout, tool borders and the reply tint", () =>
   withTempAgentDir({ tidy: {} }, () => {
     const popup = new TidySettingsPopup({}, { requestRender() {} }, theme, {
       onPreview() {}, needsReload: () => false,
     }, () => {});
-    for (const key of ["userMessageAlign", "finalReplyBackground"]) {
+    for (const key of ["userMessageAlign", "userMessageFill", "userMessageCenterBody", "userMessageTopColor", "dottedToolBorders", "finalReplyBackground"]) {
       for (const ch of key) popup.handleInput(ch);
       popup.handleInput(KEYS.right);
       for (const _ of key) popup.handleInput(KEYS.backspace);
     }
     popup.handleInput(KEYS.enter);
     assert.equal(loadConfig().userMessageAlign, "center");
+    assert.equal(loadConfig().userMessageFill, true);
+    assert.equal(loadConfig().userMessageCenterBody, true);
+    assert.equal(loadConfig().userMessageTopColor, "warning");
+    assert.equal(loadConfig().dottedToolBorders, true);
     assert.equal(loadConfig().finalReplyBackground, "customMessageBg");
   }));
 

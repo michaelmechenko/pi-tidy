@@ -46,6 +46,7 @@ import {
   formatJobLine,
   GUTTER_CELLS,
   groupGutter,
+  toolGuide,
   formatDuration,
   previewText,
   summarizeResult,
@@ -227,7 +228,7 @@ export function renderGroupedTool(
     const [row, below] = formatToolRows(tool, theme, { icons, job, spinner, hovered: hovered === "row", width: rowWidth, align, highlight, rowLines });
     // An opened call keeps its row — it does not turn into something else — and
     // takes a tick off the rail to show what hangs below it.
-    const line = plan.full ? `${tickGutter(theme)}${withoutLead(row!)}` : gutter + row;
+    const line = plan.full ? ` ${toolGuide(theme, true)}${withoutLead(row!)}` : gutter + row;
     const drawn = below === undefined ? [line] : [line, `${gutter}${below}`];
     for (const each of drawn) lines.push(hovered === "row" ? hoverBand(each, width, theme) : clipToWidth(each, width, "…"));
     rowsBelow.set(tool, drawn.length - 1);
@@ -263,7 +264,7 @@ export function renderGroupedTool(
   // An opened box hangs them inside the body instead: they are what the script
   // produced, on the same rail as its call rows and its output.
   const inBody = plan.full;
-  const rowPad = inBody ? `${gutter}${bodyPad}${theme.fg("borderMuted", "│")} ` : `${gutter}${bodyPad}`;
+  const rowPad = inBody ? `${gutter}${bodyPad}${toolGuide(theme)} ` : `${gutter}${bodyPad}`;
   const detailPad = `${rowPad}    `;
   for (const nested of jobs) {
     if (nested === job) continue;
@@ -776,7 +777,7 @@ function renderCarrier(component: any, width: number): BoundaryDraw {
     }
   }
   if (!plan.rows) return { lines: targets.length > 0 ? withFolds(lines, targets) : lines };
-  const gutter = groupGutter(theme);
+  const gutter = ` ${theme.fg("borderMuted", "│")}`;
   const hovered = isRowHovered(component, "row");
   // `thinkingVisibilityOverrides` is pi's own per-run switch: false = shown, and
   // pi renders the markdown itself. We flip the same map, so its click and

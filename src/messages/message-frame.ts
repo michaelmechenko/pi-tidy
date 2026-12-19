@@ -21,6 +21,7 @@ import {
   blankEdges,
   clipToWidth,
   DASHED_FRAME,
+  DOTTED_FRAME,
   drawFrame,
   formatMessageTime,
   type HeaderStyle,
@@ -37,7 +38,7 @@ import {
 import { paint } from "../draw/paint.ts";
 import { MESSAGE_ICONS, TOOL_ICONS } from "../draw/icons.ts";
 import { foldKey, foldsOn, recordFoldOutput, withFolds } from "../fold-targets.ts";
-import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
+import { dottedToolBorders, liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
 import { inlineNotice, noticeBodyText, noticeLabel, noticeText, type NoticeView } from "./extension-notice.ts";
 import { tmuxReceipt } from "./job-receipts.ts";
 import { noticeFrames, takeClaim } from "../turns/delegate-notices.ts";
@@ -216,6 +217,8 @@ export interface ContainerBoxOptions {
   userMaxWidth?: number | "auto";
   /** The user message's edges take the whole width instead of hugging its text (#92). */
   userFill?: boolean;
+  userCenterBody?: boolean;
+  userTopColor?: string;
   userTopRule?: boolean;
   userDashedBorder?: boolean;
   /** Text for the top edge, independent of icons. */
@@ -242,6 +245,8 @@ interface ResolvedContainerOptions {
   userAlign: MessageAlign;
   userMaxWidth: number | "auto";
   userFill: boolean;
+  userCenterBody: boolean;
+  userTopColor?: string;
   userTopRule: boolean;
   userDashedBorder: boolean;
   userLabel: string;
@@ -260,11 +265,11 @@ const containerOptions = liveSlot<ResolvedContainerOptions | undefined>("contain
  * The box stays wider than its label: `╭─ ` and ` ─╮` alone leave the top border
  * a stub on each side, which reads as a cramped label and not as a border (#49).
  */
-function hugContent(content: string[], width: number, labelWidth: number): { lines: string[]; width: number } {
+function hugContent(content: string[], width: number, labelWidth: number): { lines: string[]; width: number; widest: number } {
   const lines = content.map(trimTrailingSpaces);
   const widest = lines.reduce((max, line) => Math.max(max, visibleWidth(line)), 0);
   const floor = labelWidth > 0 ? labelWidth + 10 : 0;
-  return { lines, width: Math.min(width, Math.max(widest + 3, floor)) };
+  return { lines, widest, width: Math.min(width, Math.max(widest + 3, floor)) };
 }
 
 /**
@@ -334,10 +339,14 @@ function frameNotice(
     .filter(Boolean)
     .join(" ");
   const clipped = clipToWidth(label, Math.max(1, w - (icons ? 7 : 6)));
-  const out = drawFrame(body.map((line) => ` ${line}`), w, theme, tone);
+  const type = component.message?.customType;
+  const dotted = dottedToolBorders.get() && (type === "intercom_message" || (typeof type === "string" && type.startsWith("subagent")));
+  const edge = dotted ? "muted" : tone;
+  const stroke = dotted ? DOTTED_FRAME : undefined;
+  const out = drawFrame(body.map((line) => ` ${line}`), w, theme, edge, undefined, undefined, stroke);
   // The glyph fills the cell the width table gives it, so the label is one cell
   // wider than measured whenever it leads with one.
-  out[0] = labeledTopBorder(w, theme, tone, clipped, "left", 1, visibleWidth(clipped) + (icons ? 1 : 0));
+  out[0] = labeledTopBorder(w, theme, edge, clipped, "left", 1, visibleWidth(clipped) + (icons ? 1 : 0), undefined, stroke);
   component.__noticeFrame = { rows: out.length, toggle };
   return rows.length > NOTICE_LINES ? withFolds(out, [{ key: foldKey(message, "notice"), row: 0, toggle }]) : out;
 }
@@ -439,9 +448,17 @@ export function patchContainerBoxes(
   borderColors: { user: string; custom: string },
   options: ContainerBoxOptions = {},
 ): void {
-  const { icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left", userMaxWidth = "auto", userFill = false, userTopRule = false, userDashedBorder = false, userLabel = "", userTime = true, timeFormat = "auto", headerStyle = "inline" } = options;
+  const {
+    icons = false, includeUser = false, userOpen = false, enabled = true, userAlign = "left",
+    userMaxWidth = "auto", userFill = false, userCenterBody = false, userTopColor,
+    userTopRule = false, userDashedBorder = false, userLabel = "", userTime = true,
+    timeFormat = "auto", headerStyle = "inline",
+  } = options;
   noticeFrames.set(enabled);
-  containerOptions.set({ enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill, userTopRule, userDashedBorder, userLabel, userTime, timeFormat, headerStyle });
+  containerOptions.set({
+    enabled, borderColors, icons, includeUser, userOpen, userAlign, userMaxWidth, userFill,
+    userCenterBody, userTopColor, userTopRule, userDashedBorder, userLabel, userTime, timeFormat, headerStyle,
+  });
   if (!enabled && !includeUser) return;
   if (includeUser) installUserMessageTimes();
 
@@ -535,7 +552,9 @@ export function patchContainerBoxes(
         if (iconInRow && !lifted) content[0] = ` ${icon} ${content[0].replace(/^ +/, "")}`;
         const label = lifted && icons ? `${theme.fg(borderColor, icon)} ${lifted}` : lifted;
 
+        const topColor = isUserMessage && live.userTopColor ? live.userTopColor : borderColor;
         const sample = theme.fg(borderColor, "·")
+          + (topColor !== borderColor ? paint(theme, topColor, "·") : "")
           + (showHeader && live.userLabel ? theme.fg("accent", "·") : "")
           + (typeof userTime === "number" ? theme.fg("dim", "·") : "");
         const cache = this.__msgFrameCache;
@@ -556,7 +575,7 @@ export function patchContainerBoxes(
         const header = showHeader
           ? messageHeader(
               theme,
-              borderColor,
+              topColor,
               live.userLabel
                 ? theme.fg("accent", icons ? `${icon} ${live.userLabel}` : live.userLabel)
                 : theme.fg(borderColor, icon),
@@ -576,17 +595,26 @@ export function patchContainerBoxes(
           // The label belongs to the frame, so the text copies without it.
           const framed = hugContent(content, w, visibleWidth(header?.label ?? ""));
           const frameWidth = live.userFill ? w : framed.width;
-          const frame = drawFrame(framed.lines, frameWidth, theme, borderColor, undefined, live.userOpen, stroke);
-          if (header) frame[0] = labeledTopBorder(frameWidth, theme, borderColor, header.label, align, header.lead, undefined, live.userOpen, stroke);
+          // Pi's box already includes a one-cell left inset. Center the longest
+          // line once, not each row. Keep wrapping and the child's coordinates native.
+          const center = live.userCenterBody && live.userFill && live.userOpen;
+          const offset = center ? Math.max(0, Math.floor((w - framed.widest - 3) / 2)) : 0;
+          // End the transparent margin before Pi's inset so clean copy can
+          // distinguish it from authored spaces, including on wrapped rows.
+          const margin = center ? " ".repeat(offset) + "\x1b[49m" : "";
+          const body = margin ? framed.lines.map(line => margin + line) : framed.lines;
+          const frame = drawFrame(body, frameWidth, theme, borderColor, undefined, live.userOpen, stroke, topColor);
+          if (header) frame[0] = labeledTopBorder(frameWidth, theme, topColor, header.label, align, header.lead, undefined, live.userOpen, stroke);
           const indent = " ".repeat(alignedInset(w - frameWidth, align));
           this.__userFrame = {
-            x: indent.length + 1, bodyWidth: Math.min(frameWidth - 2, boxWidth),
+            x: indent.length + 1 + offset,
+            bodyWidth: Math.min(center ? framed.widest : frameWidth - 2, boxWidth),
             width: boxWidth, height: raw.length, trimTop: start, rows: framed.lines.length,
           };
           out = indent ? frame.map((line) => indent + line) : frame;
           if (live.userTopRule && !live.userDashedBorder && !live.userOpen && !live.userFill) {
             const remaining = w - visibleWidth(out[0]!);
-            if (remaining > 0) out[0] += paint(theme, borderColor, "╌".repeat(remaining));
+            if (remaining > 0) out[0] += paint(theme, topColor, "╌".repeat(remaining));
           }
         } else {
           const framed = drawFrame(content, w, theme, borderColor);

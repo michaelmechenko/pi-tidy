@@ -6,7 +6,8 @@
 
 import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 import { highlightBashCommand } from "./bash-highlight.ts";
-import { clipToWidth, visibleText } from "../draw/frame-draw.ts";
+import { dottedToolBorders } from "../live.ts";
+import { DOTTED_FRAME, clipToWidth, visibleText } from "../draw/frame-draw.ts";
 import { toolKindIcon } from "../draw/icons.ts";
 import { paint } from "../draw/paint.ts";
 import type { ThemeLike } from "../theme-access.ts";
@@ -550,9 +551,14 @@ function highlightClipped(shown: string, theme: ThemeLike): string {
   }
 }
 
-/** The `│` that runs down the left of an open group, under its `▾`. */
+/** Only tool rows take dotted guides. Thinking can share the same group. */
+export function toolGuide(theme: ThemeLike, tick = false): string {
+  if (dottedToolBorders.get()) return theme.fg("muted", tick ? "├·" : DOTTED_FRAME.vertical);
+  return theme.fg("borderMuted", tick ? "├─" : "│");
+}
+
 export function groupGutter(theme: ThemeLike): string {
-  return ` ${theme.fg("borderMuted", "│")}`;
+  return ` ${toolGuide(theme)}`;
 }
 
 /**

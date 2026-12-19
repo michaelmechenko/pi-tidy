@@ -25,6 +25,7 @@ import {
   readRawTidySettings,
   saveTidySettings,
   settingsPath,
+  USER_TOP_COLORS,
   type TidyConfig,
 } from "./config.ts";
 import { clipToWidth, drawFrame, labeledTopBorder, shortenPath } from "./draw/frame-draw.ts";
@@ -137,6 +138,7 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   enumSpec("style", ["rail", "frame"], "How surfaces are edged: rail (horizontal rules) or frame (rounded box)"),
   numberSpec("bashResultLines", [0, 1, 2, 3, 5, 10], "Collapsed bash output preview height in visual lines (0 hides output until expanded)"),
   booleanSpec("groupOpen", "Start each new tool group open (one row per call) instead of folded"),
+  booleanSpec("dottedToolBorders", "Muted dotted tool borders, group guides, Intercom and subagent chat edges"),
   booleanSpec("foldGroupsOnText", "Fold completed, default-open groups at the next assistant text (requires groupOpen)"),
   numberSpec("toolRowLines", [1, 2], "Rows a call in an open tool group may occupy before truncating"),
   numberSpec("writeLines", [0, 2, 5, 10, 20], "Collapsed write file preview height in visual lines (0 keeps header only)"),
@@ -148,6 +150,8 @@ export const TIDY_SETTINGS: readonly TidySettingSpec[] = [
   surfaceSpec("userMessageStyle", "Your message edge style (follows style when unset, or off for pi's default)"),
   booleanSpec("userMessageTopRule", "Continue a solid user frame’s top edge with dashes to the last column"),
   booleanSpec("userMessageDashedBorder", "Dash the top and bottom of user rails or all four sides of user frames"),
+  booleanSpec("userMessageCenterBody", "Center the message as one block between full-width user rails"),
+  enumSpec("userMessageTopColor", USER_TOP_COLORS, "Color only the top edge of user messages (inherit follows the user border)"),
   booleanSpec("userMessageFill", "Extend user message edges across the full width instead of hugging text"),
   enumSpec("userMessageAlign", ["left", "center", "right"], "Horizontal alignment of framed or railed user messages"),
   booleanSpec("userMessageTime", "Show message timestamp next to the user label or icon"),
