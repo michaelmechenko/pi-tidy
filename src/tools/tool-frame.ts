@@ -36,7 +36,7 @@ import { clipToWidth } from "../draw/frame-draw.ts";
 import { fileIcon, PATH_ARG_TOOLS, toolKindIcon } from "../draw/icons.ts";
 import { closeJobDetails, jobsForTool, setJobOptions } from "./background-jobs.ts";
 import { DEFAULT_BASH_RESULT_LINES } from "../config.ts";
-import { liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
+import { foldGroupsOnText, liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
 import { foldKey, foldsOn, recordFoldOutput, withFolds, type FoldTarget } from "../fold-targets.ts";
 import { expandTurnForTool, hideTurnTool, railTurnTool, turnStore } from "../turns/turn-state.ts";
 import { joinBoxCorners, railRows, TURN_RAIL_BOX_CELLS, TURN_RAIL_CELLS } from "../turns/turn-view.ts";
@@ -202,6 +202,7 @@ export interface ToolFrameOptions {
    * to its summary line; a click on the header or `ctrl+o` still folds it.
    */
   groupOpen?: boolean;
+  foldGroupsOnText?: boolean;
   /** Tools that never fold into a group (default edit/write: the diff is the point). */
   alwaysShowTools?: string[];
   /**
@@ -358,6 +359,7 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
     toolColors = {},
     groupTools = true,
     groupOpen = false,
+    foldGroupsOnText: foldOnText = false,
     alwaysShowTools = ["edit", "write"],
     backgroundJobs = true,
     hideJobNotifications = true,
@@ -389,6 +391,7 @@ export function patchToolBoxFrames(options: ToolFrameOptions = {}): void {
   // Value, not a closure: the patch runs again on `/reload`, which is what
   // pushes a changed `groupOpen` down to the grouping state machine.
   setGroupOpenDefault(groupOpen);
+  foldGroupsOnText.set(foldOnText);
 
   const proto = ToolExecutionComponent.prototype as unknown as ToolBoxInternals & {
     render(width: number): string[];

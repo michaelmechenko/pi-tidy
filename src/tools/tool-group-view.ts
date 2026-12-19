@@ -17,7 +17,7 @@ import {
   ANIMATE_MS, closeJobDetails, jobDetails, jobForTool, jobNotes, jobsForTool, noteJobMessage,
   spinnerFrame, toggleJobDetails, type JobDetails, type JobState,
 } from "./background-jobs.ts";
-import { agentRunning, optionsRevision, tidyEnabled } from "../live.ts";
+import { agentRunning, foldGroupsOnText, optionsRevision, tidyEnabled } from "../live.ts";
 import { styleMessageRules } from "../messages/markdown-rules.ts";
 import { foldKey, recordFoldOutput, withFolds, type FoldTarget } from "../fold-targets.ts";
 import {
@@ -717,6 +717,7 @@ function toggleCarrierThinking(component: any): void {
   else {
     const overrides = component.thinkingVisibilityOverrides;
     for (let i = 0; i < Math.max(1, thinkingRuns(component.lastMessage).length); i++) overrides?.set?.(i, false);
+    if (groupIsOpen(component)) openGroup(component);
     component[THOUGHT_OPEN] = true;
     component.updateContent?.(component.lastMessage);
     component.invalidate?.();
@@ -1261,8 +1262,10 @@ function wrapBoundaryRender(
 export function installGroupBoundaries(): void {
   wrapBoundaryRender((AssistantMessageComponent as any)?.prototype, (component, width) => {
     const role = classifyAssistant(component.lastMessage);
-    if (role === "boundary") noteBoundary(component);
-    else if (role === "carrier") return renderCarrier(component, width);
+    if (role === "boundary") {
+      const fold = foldGroupsOnText.get() && Array.isArray(component.lastMessage.content);
+      if (noteBoundary(component, fold)) lastRenderer()?.requestRender?.();
+    } else if (role === "carrier") return renderCarrier(component, width);
     // A step still streaming its thinking mid-segment is, almost always, a
     // carrier whose tool call hasn't arrived yet. Fold it with the group now
     // rather than flash `Thinking...` under the summary for a second; text,

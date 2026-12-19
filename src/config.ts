@@ -90,6 +90,8 @@ export interface TidyConfig {
    * header or `ctrl+o`'s collapse-all stays folded.
    */
   groupOpen: boolean;
+  /** Fold default-open groups when the next assistant text appears. */
+  foldGroupsOnText: boolean;
   /** Rows a group's call may take: 2 lets one that does not fit go on to a second. */
   toolRowLines: 1 | 2;
   /**
@@ -212,6 +214,7 @@ const DEFAULTS: TidyConfig = {
   writeLines: PI_WRITE_PREVIEW_LINES,
   groupTools: true,
   groupOpen: false,
+  foldGroupsOnText: false,
   toolRowLines: 1,
   alwaysShowTools: ["edit", "write"],
   backgroundJobs: true,
@@ -340,6 +343,7 @@ export function parseConfig(toolbox: any): TidyConfig {
     writeLines: typeof toolbox?.writeLines === "number" ? toolbox.writeLines : DEFAULTS.writeLines,
     groupTools: typeof toolbox?.groupTools === "boolean" ? toolbox.groupTools : DEFAULTS.groupTools,
     groupOpen: typeof toolbox?.groupOpen === "boolean" ? toolbox.groupOpen : DEFAULTS.groupOpen,
+    foldGroupsOnText: typeof toolbox?.foldGroupsOnText === "boolean" ? toolbox.foldGroupsOnText : DEFAULTS.foldGroupsOnText,
     toolRowLines: toolbox?.toolRowLines === 2 ? 2 : DEFAULTS.toolRowLines,
     alwaysShowTools: Array.isArray(toolbox?.alwaysShowTools)
       ? toolbox.alwaysShowTools.filter((name: unknown): name is string => typeof name === "string")

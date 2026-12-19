@@ -337,6 +337,7 @@ See [Turn folding](#turn-folding) for what a fold keeps and how to open it.
 |-----|---------|--------------|-----------------|
 | `groupTools` | `true` | Folds the tool calls between two assistant text blocks (or a user message) into one summary line. Click it for one row per call, click a row for its output, click the `▾` header to fold. `false` gives every call its own box (a program's box still reads as its call list) | Always |
 | `groupOpen` | `false` | Starts each new group open (`▾` header, one row per call). With `collapseTurns: "afterRun"`, the rows stay visible while the agent works, then the whole run folds to one summary. Only the level a group is born with: clicking the header or `ctrl+o`'s collapse-all stays folded, and nothing is saved | Needs `groupTools` |
+| `foldGroupsOnText` | `false` | Fold completed calls and thinking to a clickable summary when the next assistant text appears. Progress messages stay visible and new groups start open. Reopened groups and expanded calls stay open. This does not change the final `collapseTurns` fold | Needs `groupTools` and `groupOpen` |
 | `toolRowLines` | `1` | Rows a call in an open group may take. With `2`, a call that does not fit goes on to a second row. Calls that fit keep one | Needs `groupTools` |
 | `alwaysShowTools` | `["edit", "write"]` | Tools that never fold: they keep their own box and end the group before them. `[]` folds edits and writes like everything else | Needs `groupTools`; with it off every tool has its own box anyway. A folded turn still hides these boxes |
 

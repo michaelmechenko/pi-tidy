@@ -325,6 +325,10 @@ export interface ToolLike {
 
 interface Group {
   level: 0 | 1;
+  /** A reader opened the group or one of its rows; progress must not close it. */
+  explicitlyOpen?: boolean;
+  /** Only retained while a foreground tool at the text boundary is unfinished. */
+  pendingFold?: Group;
   /** The tool components themselves, so the summary always reads live state. */
   members: ToolLike[];
   /** Thinking runs of the carrier messages that joined this group. */
@@ -437,7 +441,7 @@ export function releaseCarrier(component: object): void {
  * row in the list, so counting it would make the summary promise rows that
  * opening the group cannot show.
  */
-export function noteBoundary(component: object): void {
+export function noteBoundary(component: object, foldPrevious = false): boolean {
   // The same message may have been counted as a streaming carrier before its
   // text arrived. Its runs are not rows of that group now, so give them back
   // instead of promising rows that opening the group cannot show.
@@ -445,9 +449,22 @@ export function noteBoundary(component: object): void {
   let group = groupOfBoundary.get(component);
   if (!group) {
     group = newGroup();
+    // Capture the predecessor only on first encounter. On a repaint the first
+    // text in a transcript can see the *last* group from the previous frame.
+    if (foldPrevious && current.level === 1 && current.members.length) group.pendingFold = current;
     groupOfBoundary.set(component, group);
   }
   current = group;
+  const previous = group.pendingFold;
+  if (!previous) return false;
+  if (foldPrevious && previous.level === 1 && !previous.explicitlyOpen) {
+    if (previous.members.some(member => member.isPartial)) return false;
+    previous.level = 0;
+    group.pendingFold = undefined;
+    return true; // Its header already rendered; request one more frame.
+  }
+  group.pendingFold = undefined;
+  return false;
 }
 
 /**
@@ -577,8 +594,8 @@ function join(tool: ToolLike): Group {
   firstSeen.set(tool, Date.now());
   // pi hands a new box `setExpanded(toolOutputExpanded)` before it ever
   // renders: arriving already expanded means ctrl+o's expand-all is on.
-  if (tool.expanded) group.level = 1;
   groupOf.set(tool, group);
+  if (tool.expanded) openGroup(tool);
   return group;
 }
 
@@ -731,7 +748,10 @@ export function groupIsOpen(component: object): boolean {
 /** Level 0 → 1: the summary line unfolds into one row per call. */
 export function openGroup(component: object): void {
   const group = groupFor(component);
-  if (group) group.level = 1;
+  if (group) {
+    group.level = 1;
+    group.explicitlyOpen = true;
+  }
 }
 
 /**
@@ -757,7 +777,7 @@ export function closeGroup(component: object): ToolLike[] {
 export function noteSetExpanded(tool: object, expanded: boolean, fromPointer: boolean): void {
   const group = groupFor(tool);
   if (!group) return;
-  if (expanded) group.level = 1;
+  if (expanded) openGroup(tool);
   else if (!fromPointer) group.level = 0;
 }
 

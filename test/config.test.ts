@@ -71,6 +71,12 @@ test("no settings file: defaults", () => {
   }
 });
 
+test("foldGroupsOnText is opt-in and requires a boolean", () => {
+  withSettings({ tidy: {} }, () => assert.equal(loadConfig().foldGroupsOnText, false));
+  withSettings({ tidy: { foldGroupsOnText: true } }, () => assert.equal(loadConfig().foldGroupsOnText, true));
+  withSettings({ tidy: { foldGroupsOnText: "yes" } }, () => assert.equal(loadConfig().foldGroupsOnText, false));
+});
+
 test("groupOpen defaults to false, passes true through, and ignores a non-boolean", () => {
   withSettings({ tidy: {} }, () => assert.equal(loadConfig().groupOpen, false));
   withSettings({ tidy: { groupOpen: true } }, () => assert.equal(loadConfig().groupOpen, true));
