@@ -20,6 +20,7 @@ import {
   UserMessageComponent,
 } from "@earendil-works/pi-coding-agent";
 import { Container, visibleWidth } from "@earendil-works/pi-tui";
+import { foldsOn } from "../src/fold-targets.ts";
 import { chipLabels } from "../src/turns/code-blocks.ts";
 import { patchToolBoxFrames } from "../src/frame.ts";
 import { resetGroups, summaryFor, THOUGHT_LIVE_MS } from "../src/tools/tool-groups.ts";
@@ -286,7 +287,14 @@ test("a step pi added to the chat but has not filled in yet does not split the g
   assert.match(headers[0] ?? "", /3 calls/, `every call lands in it:\n${lines.join("\n")}`);
 });
 
-test("a streaming carrier that becomes a boundary gives its thoughts back", () => {
+function autoFold(t: import("node:test").TestContext) {
+  resetGroups();
+  patchToolBoxFrames({ ...OPTIONS, groupOpen: true, foldGroupsOnText: true });
+  t.after(() => { patchToolBoxFrames(OPTIONS); resetGroups(); });
+}
+
+test("a streaming carrier that becomes a boundary gives its thoughts back before folding", (t) => {
+  autoFold(t);
   const chat = new Container();
   const a = bash("ls", "a");
   const stream = new AssistantMessageComponent(
@@ -304,8 +312,64 @@ test("a streaming carrier that becomes a boundary gives its thoughts back", () =
     false,
   );
   const after = visible(frame(chat)).join("\n");
+  assert.match(after, /▸ 1 call · bash×1 · 0.2s/);
   assert.equal(summaryFor(a.component as any)?.thoughts, 0, "the group did not keep the carrier's run");
   assert.ok(after.includes("先想一下"), "the boundary's thinking is now a row outside the group");
+});
+
+test("progress folds once; mouse and keyboard reopens survive redraw and more text", (t) => {
+  autoFold(t);
+  const chat = new Container();
+  const a = bash("bad command", "failed", { isError: true });
+  const b = bash("next command", "ok");
+  // No user component: repainting the first message must not fold the tail.
+  chat.addChild(textStep("A.", a.id));
+  chat.addChild(a.component);
+  frame(chat);
+  const next = textStep("B.", b.id);
+  chat.addChild(next);
+  const before = renders;
+  assert.match(frame(chat).join("\n"), /▸ 1 call .*1 failed/);
+  assert.equal(renders, before + 1, "one catch-up frame even without another tool");
+  const target = foldsOn([], a.component)[0]!;
+  target.toggle();
+  next.updateContent({ role: "assistant", content: [{ type: "text", text: "B updated." }, callBlock(b.id)] } as any, true);
+  chat.addChild(b.component);
+  assert.equal(frame(chat).filter(line => line.includes("▾ 1 call")).length, 2);
+  assert.equal(foldsOn([], a.component)[0]?.key, target.key);
+  assert.ok(click(chat, "▾ 1 call"));
+  assert.ok(click(chat, "▸ 1 call"));
+  const stable = renders;
+  for (const width of [W, 60, W]) {
+    const rows = chat.render(width).map(strip).join("\n");
+    assert.match(rows, /bad command[\s\S]*B updated[\s\S]*next command/);
+  }
+  assert.equal(renders, stable);
+});
+
+test("progress waits for foreground calls and respects explicit expansion", (t) => {
+  autoFold(t);
+  for (const mode of ["partial", "click", "ctrl+o", "pinned", "user"] as const) {
+    const chat = new Container();
+    const a = bash("first", "ok", { partial: mode === "partial" });
+    chat.addChild(textStep("A.", a.id));
+    chat.addChild(a.component);
+    frame(chat);
+    if (mode === "click") click(chat, "bash ✓");
+    if (mode === "ctrl+o") a.component.setExpanded(true);
+    if (mode === "pinned") chat.addChild(edit("pinned.ts").component);
+    if (mode === "user") chat.addChild(new UserMessageComponent("Follow up"));
+    chat.addChild(text("B."));
+    assert.match(frame(chat).join("\n"), /▾ 1 call/, mode);
+    if (mode === "partial") {
+      (a.component as unknown as ToolExecutionComponent).updateResult({ content: [], isError: false });
+      assert.match(frame(chat).join("\n"), /▸ 1 call/);
+    }
+    if (mode === "ctrl+o") {
+      a.component.setExpanded(false);
+      assert.match(frame(chat).join("\n"), /▸ 1 call/);
+    }
+  }
 });
 
 test("a finalized component gives back the streaming component's thoughts", () => {
@@ -1041,7 +1105,8 @@ const notice = (processId: string, kind: string, extra: object = {}) =>
     timestamp: Date.now(),
   } as any);
 
-test("a running job keeps a spinning row under the folded header", () => {
+test("a running job keeps a spinning row when progress folds its group", (t) => {
+  autoFold(t);
   resetJobs();
   const b = processesBus({ ticker: procInfo("ticker") });
   connectJobs(b);
@@ -1052,6 +1117,7 @@ test("a running job keeps a spinning row under the folded header", () => {
   chat.addChild(start.component);
   chat.addChild(step(ls.id));
   chat.addChild(ls.component);
+  chat.addChild(text("Waiting."));
   const lines = visible(frame(chat));
   assert.match(lines[1], /^ ▸ 2 calls · bash×1 {2}process×1 · 1 thought · [◐◓◑◒] 1 running · /);
   assert.match(lines[2], /^ │ process [◐◓◑◒] {2}ticker {2}running 1[23]s$/);
@@ -1059,7 +1125,7 @@ test("a running job keeps a spinning row under the folded header", () => {
   // The job ends: the row changes in place, and the ended job folds away.
   b.emit("processes:ended", procInfo("ticker", { status: "exited", success: true, exitCode: 0, endTime: Date.now() }));
   const after = visible(frame(chat));
-  assert.equal(after.length, 2, "nothing left to show while folded");
+  assert.equal(after.length, 3, "only the progress messages and summary remain");
   assert.doesNotMatch(after[1], /running/);
   click(chat, "2 calls");
   assert.ok(frame(chat).some((line) => /│ process ✓ {2}ticker {2}exited 0 · 1[23]s/.test(line)));

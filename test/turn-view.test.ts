@@ -371,6 +371,29 @@ test("open groups show compact rows until the whole run settles, then return on 
   assert.deepEqual(calls(frame(chat)), calls(active));
 });
 
+for (const foldGroupsOnText of [false, true]) {
+  test(`afterRun preserves progress groups on restore (foldGroupsOnText=${foldGroupsOnText})`, () => {
+    const { chat, store, edit, answer } = fixture("afterRun", false, true);
+    patchToolBoxFrames({ groupTools: true, groupOpen: true, foldGroupsOnText, alwaysShowTools: [], icons: false });
+    const mark = foldGroupsOnText ? "▸" : "▾";
+    const active = frame(chat).join("\n");
+    assert.ok(active.includes(mark + " 1 call · read"), active);
+    assert.match(active, /▾ 1 call · edit/);
+    store.note(final, true);
+    chat.addChild(answer);
+    const saved = store.settle(false, 1800);
+    assert.match(frame(chat).join("\n"), /▸ took .*2 calls[\s\S]*Fixed the result/);
+    store.restore([
+      ...[user, first, middle, final].map(message => ({ type: "message", message })),
+      { type: "custom", customType: TURN_ENTRY, data: saved },
+    ]);
+    assert.match(frame(chat).join("\n"), /▸ took .*2 calls[\s\S]*Fixed the result/);
+    click(chat, line => line.includes("took"));
+    assert.equal(frame(chat).filter(line => line.includes(mark + " 1 call")).length, 2);
+    assert.equal((edit as any).expanded, false);
+  });
+}
+
 test("afterRun keeps an active run open; live folds it and replaces its latest text", () => {
   const active = fixture("afterRun", false);
   assert.ok(frame(active.chat).join("\n").includes("Checking the implementation"));

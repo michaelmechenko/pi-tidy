@@ -345,6 +345,7 @@ function applyPatchConfig(config: TidyConfig, pi: ExtensionAPI): void {
       toolColors: config.toolColors,
       groupTools: config.groupTools,
       groupOpen: config.groupOpen,
+      foldGroupsOnText: config.foldGroupsOnText,
       alwaysShowTools: config.alwaysShowTools,
       backgroundJobs: config.backgroundJobs,
       hideJobNotifications: config.hideJobNotifications,

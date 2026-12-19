@@ -181,3 +181,35 @@ test("the error-row patch on the chat does not render a child out of frame order
   assert.equal(last.length, 1);
   assert.match(last[0]!, /6 calls · bash×6 · 2 thoughts/);
 });
+
+test("only visible progress text folds completed steps, leaving the next group open", () => {
+  loadTidy(factory, h.pi, {
+    groupTools: true, groupOpen: true, alwaysShowTools: [], foldGroupsOnText: true,
+    collapseTurns: "afterRun", icons: false,
+  });
+  const chat = new Container();
+  chat.addChild(new UserMessageComponent("run it"));
+  const progress = (text: string, time: number): any => ({
+    role: "assistant", timestamp: time, provider: "test", model: "test",
+    content: [{ type: "text", text }],
+  });
+  chat.addChild(new AssistantMessageComponent(progress("Progress A", timestamp++), false));
+  streamStep(chat, 2);
+  streamStep(chat, 1);
+  const time = timestamp++;
+  const next = new AssistantMessageComponent(progress(" ", time), false);
+  chat.addChild(next);
+  next.updateContent(progress("  ", time), true);
+  assert.match(headers(frame(chat))[0]!, /▾ 3 calls · bash×3 · 2 thoughts/);
+  next.updateContent(progress("Progress B", time), true);
+  const lines = frame(chat);
+  assert.match(headers(lines)[0]!, /▸ 3 calls · bash×3 · 2 thoughts/);
+  assert.match(lines.join("\n"), /Progress A[\s\S]*Progress B/);
+  assert.doesNotMatch(lines.join("\n"), /echo |这几个目录/);
+  next.updateContent(progress("Progress B!", time), false);
+  streamStep(chat, 1);
+  const active = frame(chat);
+  assert.match(headers(active)[0]!, /▸ 3 calls/);
+  assert.match(headers(active)[1]!, /▾ 1 call/);
+  assert.match(active.join("\n"), /echo /);
+});

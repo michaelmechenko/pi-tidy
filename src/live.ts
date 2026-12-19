@@ -99,3 +99,4 @@ export const agentRunning = liveSlot("agent-running", false);
  * render patch installed by the previous one is what asks for new groups.
  */
 export const groupOpen = liveSlot("group-open", false);
+export const foldGroupsOnText = liveSlot("fold-groups-on-text", false);
