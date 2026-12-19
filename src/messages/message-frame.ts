@@ -41,6 +41,7 @@ import { foldKey, foldsOn, recordFoldOutput, withFolds } from "../fold-targets.t
 import { dottedToolBorders, liveSlot, optionsRevision, tidyEnabled } from "../live.ts";
 import { inlineNotice, noticeBodyText, noticeLabel, noticeText, type NoticeView } from "./extension-notice.ts";
 import { tmuxReceipt } from "./job-receipts.ts";
+import { noticeOpen, noticeRun, noticeSummary } from "./notice-fold.ts";
 import { noticeFrames, takeClaim } from "../turns/delegate-notices.ts";
 import { getTheme, type ThemeLike } from "../theme-access.ts";
 import { installUserMessageTimes, USER_MESSAGE_TIME } from "./user-message.ts";
@@ -287,8 +288,6 @@ function userTextWidth(maxWidth: number | "auto", width: number): number {
 
 /** Rows of a notice's own text shown before it is opened. */
 const NOTICE_LINES = 1;
-/** Open state per message object: pi keeps the message across rebuilds. */
-const noticeOpen = new WeakMap<object, { global: boolean; open: boolean }>();
 /** Markdown costs more than the frame around it, so its rows are kept per message. */
 const noticeBodies = new WeakMap<object, { key: string; lines: readonly string[] }>();
 
@@ -329,8 +328,22 @@ function frameNotice(
   if (saved && saved.global !== global) noticeOpen.delete(message);
   const isOpen = () => noticeOpen.get(message)?.open ?? global;
   const toggle = () => { noticeOpen.set(message, { global, open: !isOpen() }); };
+  const run = noticeRun(component);
+  const owner = run?.owner === component;
+  let header: string | undefined;
+  if (run && owner) {
+    run.open = isOpen();
+    run.toggle = toggle;
+    header = noticeSummary(run, theme, width, notice.tone === "warning");
+    run.drawn = true;
+    if (!run.open) {
+      component.__noticeFrame = { rows: 1, toggle };
+      return withFolds([header], [{ key: foldKey(message, "notice"), row: 0, toggle }]);
+    }
+  } else if (run?.drawn && !run.open) return [];
+
   const rows = noticeBody(message, contentWidth, theme, view);
-  const body = isOpen() ? rows : rows.slice(0, NOTICE_LINES);
+  const body = run?.open || isOpen() ? rows : rows.slice(0, NOTICE_LINES);
   const label = [
     icons ? theme.fg(tone, view.icon === "custom" ? MESSAGE_ICONS.custom : TOOL_ICONS[view.icon ?? "subagent"]!) : "",
     notice.name ?? "",
@@ -340,15 +353,17 @@ function frameNotice(
     .join(" ");
   const clipped = clipToWidth(label, Math.max(1, w - (icons ? 7 : 6)));
   const type = component.message?.customType;
-  const dotted = dottedToolBorders.get() && (type === "intercom_message" || (typeof type === "string" && type.startsWith("subagent")));
+  const dotted = dottedToolBorders.get() && (!!view.fold || (typeof type === "string" && type.startsWith("subagent")));
   const edge = dotted ? "muted" : tone;
   const stroke = dotted ? DOTTED_FRAME : undefined;
   const out = drawFrame(body.map((line) => ` ${line}`), w, theme, edge, undefined, undefined, stroke);
   // The glyph fills the cell the width table gives it, so the label is one cell
   // wider than measured whenever it leads with one.
   out[0] = labeledTopBorder(w, theme, edge, clipped, "left", 1, visibleWidth(clipped) + (icons ? 1 : 0), undefined, stroke);
-  component.__noticeFrame = { rows: out.length, toggle };
-  return rows.length > NOTICE_LINES ? withFolds(out, [{ key: foldKey(message, "notice"), row: 0, toggle }]) : out;
+  if (header !== undefined) out.unshift(header);
+  component.__noticeFrame = { rows: out.length, toggle: run?.toggle ?? toggle };
+  if (run?.drawn && !owner) return out;
+  return owner || rows.length > NOTICE_LINES ? withFolds(out, [{ key: foldKey(message, "notice"), row: 0, toggle }]) : out;
 }
 
 function clickNotice(notice: NonNullable<ContainerBoxInternals["__noticeFrame"]>, event: any) {

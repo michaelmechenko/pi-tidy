@@ -388,6 +388,7 @@ export const turnOptions = liveSlot("turn-presentation-options", {
   /** How a drawn final reply looks; `frameFinalReply` says whether it is drawn. */
   replyStyle: "frame" as Exclude<FinalReplyStyle, "off">,
   finalReplyBackground: "off" as FinalReplyBackground,
+  finalReplyDottedTop: false,
   icons: true,
   assistantColor: "border",
   timeFormat: "auto",

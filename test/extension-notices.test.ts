@@ -194,6 +194,106 @@ function intercom(remote = false) {
     } };
 }
 
+const compact = { compactNotices: true, dottedToolBorders: true, receiptPlacement: "batch" };
+function chatMessage(n: number, id = "one") {
+  return { ...intercom(), timestamp: 3000 + n, details: {
+    from: { id, name: "subagent-chat-" + id, cwd: "/work" },
+    message: { id: "note-" + n, content: { text: "progress-" + n } },
+  } };
+}
+const followUp = { role: "assistant", provider: "p", model: "m", timestamp: 5000, stopReason: "stop",
+  content: [{ type: "text", text: "Done." }] };
+
+for (const replay of [false, true]) test(`compact chat keeps the latest preview until text (${replay ? "replay" : "idle"})`, () => {
+  const messages = Array.from({ length: 5 }, (_, i) => chatMessage(i + 1));
+  const { add, chat, draw } = session([], replay ? messages : [], { ...compact, style: "rail" });
+  if (!replay) {
+    for (const message of messages) {
+      add(message);
+      draw();
+    }
+  }
+  const first = chat.children.at(-5)!;
+  const preview = draw().split("Running.").at(-1)!;
+  assert.match(preview, /▸ subagent_chat ×4 ·+\n·· From subagent-chat-one.*·\n +progress-5\n·+/);
+  assert.doesNotMatch(preview, /progress-[1-4]/);
+  const summary = first.render(48);
+  assert.equal(summary.length, 1);
+  assert.equal(visibleWidth(summary[0]!), 48);
+  assert.equal(cleanTranscriptRows(summary, 0, 0).rows[0]?.text, "▸ subagent_chat ×4");
+  assert.ok(visibleWidth(first.render(9)[0]!) <= 9);
+  assert.equal(cleanTranscriptRows(["▸ subagent_chat ×4 ···"], 0, 0).changed, false);
+  add({ ...followUp, timestamp: 4000, content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "  " }] });
+  assert.match(draw(), /×4[\s\S]*progress-5/);
+  add(followUp);
+  const closed = draw();
+  assert.match(closed, /▸ subagent_chat ×5 ·+/);
+  assert.doesNotMatch(closed, /progress-|From subagent/);
+  assert.equal(foldsOn(first.render(80)).length, 1);
+  foldsOn(first.render(80))[0]!.toggle();
+  const opened = draw();
+  assert.deepEqual(opened.match(/progress-\d/g), messages.map((_, i) => "progress-" + (i + 1)));
+  assert.ok((first as any).handleMouse({ type: "click", button: "left", y: 0 }).handled);
+  assert.equal(draw(), closed);
+  for (const child of chat.children as any[]) child.setExpanded?.(true);
+  assert.match(draw(), /progress-1[\s\S]*progress-5/);
+  for (const child of chat.children as any[]) child.setExpanded?.(false);
+  assert.equal(draw(), closed);
+});
+
+test("compact notices separate senders, kinds, unknown messages and receipt batches", () => {
+  const { add, draw } = session([], [], compact);
+  add(chatMessage(1));
+  add(chatMessage(2, "two"));
+  add({ ...intercom(), details: { unknown: true } });
+  add(chatMessage(3, "two"));
+  add(intercom(true));
+  add(receipt(1));
+  add(receipt(2));
+  add({ role: "custom", display: true, customType: "plan-todo-list", content: "TODO" });
+  add({ role: "custom", display: true, customType: "plan-complete", content: "Shipped" });
+  const preview = draw();
+  assert.equal(preview.match(/subagent_chat ×1/g)?.length, 3, preview);
+  assert.match(preview, /fallback/);
+  assert.match(preview, /intercom_message ×1 · unverified · reply requested/);
+  assert.match(preview, /plan_todo_list ×1[\s\S]*╭· Plan complete ·+╮[\s\S]*Shipped/);
+  assert.match(preview, /2 tmux/);
+  add(followUp);
+  assert.match(draw(), /plan_complete ×1 ·+/);
+  assert.doesNotMatch(draw(), /Shipped/);
+});
+
+test("a UI closeout folds before streaming text and opens even with a single body line", () => {
+  const { add, chat, draw, host } = session([], [], compact);
+  host.streamingComponent = Object.assign(new Text("streaming", 0, 0), { lastMessage: { ...followUp, content: [] } });
+  chat.addChild(host.streamingComponent);
+  add({ ...closeout, data: { text: "Plan complete: ready" } });
+  assert.match(draw(), /╭· Plan complete ·+╮[\s\S]*ready/);
+  host.streamingComponent.lastMessage = followUp;
+  assert.match(draw(), /▸ plan_complete ×1 ·+\nstreaming/);
+  const card = chat.children.at(-2) as any;
+  assert.ok(card.handleMouse({ type: "click", button: "left", y: 0 }).handled);
+  assert.match(draw(), /▾ plan_complete ×1[\s\S]*ready/);
+  foldsOn(card.render(80))[0]!.toggle();
+  assert.doesNotMatch(draw(), /ready/);
+});
+
+test("manual expansion survives new chat and assistant text; disabling compaction restores separate cards", () => {
+  const { add, chat, draw } = session([], [], compact);
+  add(chatMessage(1));
+  add(chatMessage(2));
+  draw();
+  const preview = chat.children.at(-1)!;
+  foldsOn(preview.render(80))[0]!.toggle();
+  add(chatMessage(3));
+  add(followUp);
+  assert.match(draw(), /progress-2[\s\S]*Message: note-2/);
+  for (const settings of [{ compactNotices: false }, { frameMessages: false }, { enabled: false }]) {
+    const native = session([], [chatMessage(1), chatMessage(2)], { ...compact, ...settings });
+    assert.doesNotMatch(native.draw(), /subagent_chat ×/);
+  }
+});
+
 test("Intercom uses one frame at arrival, with trust and reply metadata and local/global expansion", () => {
   const { host, chat, add, draw } = session([]);
   host.session.extensionRunner.getMessageRenderer = () => () => new Text("native frame", 0, 0);
@@ -371,6 +471,16 @@ for (const replay of [false, true]) test(`mixed arrivals share one row, includin
   assert.match(draw(26).split("\n").at(-1)!, /1 failed/);
 });
 
+test("compact notices leave tool groups, turn summaries and receipt batches alone", () => {
+  const render = (compactNotices: boolean) => {
+    const { turn, draw } = session([tmux(1), worker(1)], burst, { ...compact, compactNotices });
+    const closed = draw();
+    turn.open = true;
+    return [closed, draw()];
+  };
+  assert.deepEqual(render(true), render(false));
+});
+
 test("a batch grows while open; nested mouse and fold targets reveal individual output", () => {
   const { chat, draw, add } = session([], [], { ...batches, groupTools: false, collapseTurns: "off" });
   const before = draw().split("\n").length;
@@ -446,7 +556,7 @@ test("batch placement switches live without stale claims, and Ctrl+O follows the
   assert.equal(draw(), original);
 });
 
-test("only recognized Intercom and subagent chat get dotted notice edges; status keeps its tone", () => {
+test("only recognized chat and plan notices get dotted notice edges; status keeps its tone", () => {
   const failure = { role: "custom", customType: "subagent-notify", display: true, content: "Background run\n\n··· detail ···",
     details: { runs: [{ agent: "helper", status: "failed", runId: "run-2" }] } };
   for (const style of ["frame", "rail"]) {
@@ -460,7 +570,7 @@ test("only recognized Intercom and subagent chat get dotted notice edges; status
       dottedToolBorders.set(true);
       try {
         const rows = card.render(100);
-        if (msg !== peer && msg !== failure) {
+        if (msg !== peer && msg !== failure && msg !== closeout) {
           assert.deepEqual(rows, before);
           continue;
         }
@@ -468,8 +578,9 @@ test("only recognized Intercom and subagent chat get dotted notice edges; status
         assert.equal(visibleWidth(rows[0]!), 100);
         assert.ok(rows.at(-1)!.includes(getTheme()!.fg("muted", style === "rail" ? "·".repeat(100) : "╰" + "·".repeat(98) + "╯")));
         if (msg === failure) assert.ok(rows[0]!.includes(getTheme()!.fg("error", "failed")));
-        const copied = cleanTranscriptRows(rows, 0, rows.length - 1).rows;
-        assert.deepEqual(copied.map(row => row?.text.trimEnd()), [undefined, msg === failure ? "··· detail ···" : "Please review.", undefined]);
+        // A painted dotted footer directly above a streaming answer is not its header.
+        const copied = cleanTranscriptRows([...rows, "\x1b]133;A\x07next answer"], 0, rows.length - 1).rows;
+        assert.deepEqual(copied.map(row => row?.text.trimEnd()), [undefined, msg === failure ? "··· detail ···" : msg === closeout ? "shipped" : "Please review.", undefined]);
       } finally {
         dottedToolBorders.set(false);
       }

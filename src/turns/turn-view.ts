@@ -1,5 +1,5 @@
 import { Box, Container, Markdown, MouseRegion, Text, sliceByColumn, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { clipToWidth, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText, withBaseBackground } from "../draw/frame-draw.ts";
+import { clipToWidth, DOTTED_FRAME, formatMessageTime, italicDim, labeledTopBorder, messageHeader, sameLines, visibleText, withBaseBackground } from "../draw/frame-draw.ts";
 import { toolKindIcon } from "../draw/icons.ts";
 import { canCopyText, copyText } from "../clipboard.ts";
 import { foldsOn, withFolds, type FoldTarget } from "../fold-targets.ts";
@@ -617,15 +617,18 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   if (header) noteSummary(turn);
   const line = header ? (hovered ? hoverBand(summaryLine(turn, theme, width, true), width, theme) : summaryLine(turn, theme, width)) : "";
   const color = options.assistantColor;
+  const stroke = options.finalReplyDottedTop ? DOTTED_FRAME : undefined;
+  const topColor = stroke ? "#60a5fa" : color;
   const replyHeader = framed
     ? messageHeader(
         theme,
-        color,
+        topColor,
         // The one accent on a settled screen: whose answer this is, where the eye should land.
         theme.fg("accent", replyLabel(component.lastMessage.provider, component.lastMessage.model, options.icons)),
         replyTail(component.lastMessage, turn, theme, options),
         options.headerStyle,
         width,
+        stroke,
       )
     : undefined;
   // The border needs `╭─ ` and ` ─╮` around the label; a longer model id
@@ -689,8 +692,8 @@ export function presentTurn(component: any, width: number, draw: (width: number,
   } };
   if (framed) {
     // An open run's line joins the header and continues beside the reply body.
-    const top = labeledTopBorder(width, theme, color, label, "left", lead, undefined, !frame);
-    view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : "─", "├") : top, 0, 0));
+    const top = labeledTopBorder(width, theme, topColor, label, "left", lead, undefined, !frame, stroke);
+    view.addChild(new Text(railOpen ? top.replace(frame ? "╭" : stroke?.horizontal ?? "─", "├") : top, 0, 0));
     const box = new ReplyBody(theme, color, frame, frame || railOpen ? paint(theme, color, "│") : " ", rules, fill, codeFill, codeSpans);
     box.addChild(source);
     view.addChild(box);

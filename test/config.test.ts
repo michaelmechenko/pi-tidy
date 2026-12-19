@@ -120,6 +120,18 @@ test("user alignment accepts center and right, otherwise defaults left", () => {
   }
 });
 
+test("dotted reply headers and compact notices are independent and opt-in", () => {
+  for (const key of ["finalReplyDottedTop", "compactNotices"] as const) {
+    for (const value of [undefined, "true", false, true]) {
+      withSettings({ tidy: { [key]: value } }, () => {
+        const config = loadConfig();
+        assert.equal(config[key], value === true);
+        assert.equal(config[key === "compactNotices" ? "finalReplyDottedTop" : "compactNotices"], false);
+      });
+    }
+  }
+});
+
 test("the final reply background requires the explicit theme role", () => {
   for (const value of [undefined, true, "accent", "off", "customMessageBg"]) {
     withSettings({ tidy: { finalReplyBackground: value } }, () => {

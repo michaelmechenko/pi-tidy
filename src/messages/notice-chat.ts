@@ -4,8 +4,9 @@ import { InteractiveMode } from "@earendil-works/pi-coding-agent";
 import { beginNoticeFrame, noteDelegateNotice, noteReceiptEntry, receiptClaimed } from "../turns/delegate-notices.ts";
 import { prepareBatches, registerReceipts } from "./receipt-batch.ts";
 import { frameEntry } from "./message-frame.ts";
+import { prepareNotices, registerNotice } from "./notice-fold.ts";
 import { remainingReceipts, subagentReceipts } from "./job-receipts.ts";
-import { cleanNotice } from "./extension-notice.ts";
+import { cleanNotice, inlineNotice, type NoticeView } from "./extension-notice.ts";
 
 const PATCH = Symbol.for("pi-tidy:notice-chat");
 
@@ -14,7 +15,10 @@ function trackFrames(chat: any): void {
   const render = chat.render;
   chat.render = function (this: any, width: number) {
     beginNoticeFrame();
-    if (Array.isArray(this.children)) prepareBatches(this.children);
+    if (Array.isArray(this.children)) {
+      prepareBatches(this.children);
+      prepareNotices(this.children);
+    }
     return render.call(this, width);
   };
   chat[PATCH] = true;
@@ -38,7 +42,10 @@ function adoptEntry(chat: any, entry: any, before: number): void {
   }
   if (entry.customType === "plan-source-closeout" && typeof entry.data?.text === "string" && entry.data.text.trim()) {
     const body = cleanNotice(entry.data.text).replace(/^Plan complete: /, "");
-    frameEntry(child, () => ({ label: { name: "Plan complete", tone: "success" }, body, icon: "todo", plain: true }));
+    const view: NoticeView = { label: { name: "Plan complete", tone: "success" }, body, icon: "todo", plain: true, fold: { kind: "plan_complete" } };
+    trackFrames(chat);
+    frameEntry(child, () => view);
+    registerNotice(child, view);
   }
 }
 
@@ -65,11 +72,18 @@ export function installNoticeChat(): void {
   if (typeof add === "function") {
     const wrapped = function (this: any, message: any, ...args: unknown[]) {
       const result = add.call(this, message, ...args);
-      if (message?.role === "custom" && message.display && message.customType === "tmux-job-completion") {
+      if (message?.role !== "custom" || !message.display) return result;
+      const child = this.chatContainer?.children?.at(-1);
+      if (message.customType === "tmux-job-completion") {
         trackFrames(this.chatContainer);
         const receipt = noteDelegateNotice(message)?.receipt;
-        const child = this.chatContainer?.children?.at(-1);
         if (receipt && child?.message === message && typeof child.render === "function") registerReceipts(child, [receipt]);
+      } else if (child?.message === message) {
+        const view = inlineNotice(message);
+        if (view) {
+          trackFrames(this.chatContainer);
+          registerNotice(child, view);
+        }
       }
       return result;
     };

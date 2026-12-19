@@ -85,6 +85,7 @@ export const chromeStyle = liveSlot<Style>("style", "frame");
 
 /** Only tool chrome and recognized agent conversations; never the turn or reply. */
 export const dottedToolBorders = liveSlot("dotted-tool-borders", false);
+export const compactNotices = liveSlot("compact-notices", false);
 
 /**
  * An agent run is in flight: `agent_start` … `agent_end`/`agent_settled`. This

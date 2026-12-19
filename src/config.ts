@@ -52,6 +52,8 @@ export interface TidyConfig {
   userMessageTopColor: typeof USER_TOP_COLORS[number];
   /** Muted dots on tool borders, tool guides and agent conversations. */
   dottedToolBorders: boolean;
+  /** Fold older chat and plan notices in place. */
+  compactNotices: boolean;
   /** Continue a compact frame's top edge to the last column. */
   userMessageTopRule: boolean;
   /** Dash user message edges (top and bottom only for rails). */
@@ -66,6 +68,8 @@ export interface TidyConfig {
   finalReplyStyle: FinalReplyStyle;
   /** Optional theme background for the body of a drawn final reply. */
   finalReplyBackground: FinalReplyBackground;
+  /** Blue dotted top rule on settled replies only. */
+  finalReplyDottedTop: boolean;
   /** `auto`, or a pattern of `YYYY M MM D DD H HH mm ss` and literal text. */
   messageTimeFormat: string;
   /** What a message's top edge looks like: `inline` or `split`. */
@@ -210,6 +214,7 @@ const DEFAULTS: TidyConfig = {
   userMessageCenterBody: false,
   userMessageTopColor: "inherit",
   dottedToolBorders: false,
+  compactNotices: false,
   userMessageTopRule: false,
   userMessageDashedBorder: false,
   userMessageLabel: "",
@@ -217,6 +222,7 @@ const DEFAULTS: TidyConfig = {
   collapseTurns: "afterRun",
   finalReplyStyle: "rail",
   finalReplyBackground: "off",
+  finalReplyDottedTop: false,
   messageTimeFormat: "auto",
   messageHeaderStyle: "inline",
   replyMetrics: false,
@@ -335,6 +341,7 @@ export function parseConfig(toolbox: any): TidyConfig {
     userMessageMaxWidth: userMaxWidth(toolbox?.userMessageMaxWidth),
     userMessageCenterBody: toolbox?.userMessageCenterBody === true,
     userMessageTopColor: USER_TOP_COLORS.includes(toolbox?.userMessageTopColor) ? toolbox.userMessageTopColor : DEFAULTS.userMessageTopColor,
+    compactNotices: toolbox?.compactNotices === true,
     dottedToolBorders: toolbox?.dottedToolBorders === true,
     userMessageTopRule: toolbox?.userMessageTopRule === true,
     userMessageDashedBorder: toolbox?.userMessageDashedBorder === true,
@@ -345,6 +352,7 @@ export function parseConfig(toolbox: any): TidyConfig {
     userMessageTime: typeof toolbox?.userMessageTime === "boolean" ? toolbox.userMessageTime : DEFAULTS.userMessageTime,
     collapseTurns: ["off", "afterRun", "live"].includes(toolbox?.collapseTurns) ? toolbox.collapseTurns : DEFAULTS.collapseTurns,
     finalReplyStyle: finalReplyStyle(toolbox, style),
+    finalReplyDottedTop: toolbox?.finalReplyDottedTop === true,
     finalReplyBackground: toolbox?.finalReplyBackground === "customMessageBg" ? "customMessageBg" : DEFAULTS.finalReplyBackground,
     messageTimeFormat:
       typeof toolbox?.messageTimeFormat === "string" && toolbox.messageTimeFormat.trim()

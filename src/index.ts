@@ -26,7 +26,7 @@ import { connectTurns, restoreBranchTurns, toggleTurn } from "./turns/turn-lifec
 import { codeBlocksAvailable } from "./turns/turn-view.ts";
 import { turnOptions } from "./turns/turn-state.ts";
 import { DEFAULT_BASH_RESULT_LINES, loadConfig, PI_WRITE_PREVIEW_LINES, type TidyConfig } from "./config.ts";
-import { agentRunning, chromeStyle, dottedToolBorders, liveSlot, tidyEnabled } from "./live.ts";
+import { agentRunning, chromeStyle, compactNotices, dottedToolBorders, liveSlot, tidyEnabled } from "./live.ts";
 import { openTidySettingsPopup } from "./settings-popup.ts";
 import { patchBashExecutions } from "./messages/bash-mode-frame.ts";
 import { patchErrorLines } from "./messages/error-lines.ts";
@@ -323,6 +323,7 @@ function applyBaseConfig(config: TidyConfig): void {
     collapseTurns: config.collapseTurns,
     frameFinalReply: config.finalReplyStyle !== "off",
     finalReplyBackground: config.finalReplyBackground,
+    finalReplyDottedTop: config.finalReplyDottedTop,
     replyStyle: config.finalReplyStyle === "off" ? "frame" : config.finalReplyStyle,
     icons: config.icons,
     assistantColor: config.messageBorderColors.assistant,
@@ -336,6 +337,7 @@ function applyBaseConfig(config: TidyConfig): void {
   tidyEnabled.set(config.enabled);
   chromeStyle.set(config.style);
   dottedToolBorders.set(config.dottedToolBorders);
+  compactNotices.set(config.compactNotices);
   cleanCopy.set(config.cleanCopy);
 }
 

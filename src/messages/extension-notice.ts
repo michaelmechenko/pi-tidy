@@ -43,6 +43,8 @@ export interface NoticeView {
   body: string;
   plain?: boolean;
   icon?: "bash" | "subagent" | "custom" | "todo";
+  /** Only validated conversational and plan notices can fold in place. */
+  fold?: { kind: "plan_complete" | "plan_todo_list" | "subagent_chat" | "intercom_message"; sender?: string; replyRequested?: boolean };
 }
 
 export function cleanNotice(text: string): string {
@@ -275,6 +277,7 @@ export function inlineNotice(message: NoticeMessage | undefined): NoticeView | u
       const content = cleanNotice(message.content);
       const heading = `## ${title}\n`;
       view = { label: { name: title, tone: done ? "success" : undefined }, icon: "todo",
+        fold: { kind: done ? "plan_complete" : "plan_todo_list" },
         body: content.startsWith(heading) ? content.slice(heading.length).trim() : content };
       break;
     }
@@ -329,6 +332,11 @@ function intercomView(value: unknown): NoticeView | undefined {
   const status = [message.expectsReply && "reply requested", attachments.length && `${attachments.length} attachment${attachments.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
   return {
     label: { name: title, status, tone: remote ? "warning" : undefined },
+    fold: {
+      kind: sender.startsWith("subagent-chat-") ? "subagent_chat" : "intercom_message",
+      sender: JSON.stringify([remote, firstString(from, ["id"]), sender, from.cwd]),
+      replyRequested: !!message.expectsReply,
+    },
     body: cleanNotice([body, "", ...meta].join("\n")), plain: true, icon: "custom",
   };
 }

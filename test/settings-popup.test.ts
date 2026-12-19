@@ -178,7 +178,7 @@ test("the settings popup previews and saves user layout, tool borders and the re
     const popup = new TidySettingsPopup({}, { requestRender() {} }, theme, {
       onPreview() {}, needsReload: () => false,
     }, () => {});
-    for (const key of ["userMessageAlign", "userMessageFill", "userMessageCenterBody", "userMessageTopColor", "dottedToolBorders", "finalReplyBackground"]) {
+    for (const key of ["userMessageAlign", "userMessageFill", "userMessageCenterBody", "userMessageTopColor", "dottedToolBorders", "finalReplyDottedTop", "compactNotices", "finalReplyBackground"]) {
       for (const ch of key) popup.handleInput(ch);
       popup.handleInput(KEYS.right);
       for (const _ of key) popup.handleInput(KEYS.backspace);
@@ -189,6 +189,8 @@ test("the settings popup previews and saves user layout, tool borders and the re
     assert.equal(loadConfig().userMessageCenterBody, true);
     assert.equal(loadConfig().userMessageTopColor, "warning");
     assert.equal(loadConfig().dottedToolBorders, true);
+    assert.equal(loadConfig().finalReplyDottedTop, true);
+    assert.equal(loadConfig().compactNotices, true);
     assert.equal(loadConfig().finalReplyBackground, "customMessageBg");
   }));
 
